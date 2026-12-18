@@ -2,6 +2,17 @@
 
 A desktop comic reader for [Komga](https://komga.org), for macOS and Windows. Built with Tauri 2 + React/TypeScript.
 
+## Download
+
+**[Download the latest release](https://github.com/druboni/komga-desktop/releases/latest)**
+
+- **Windows:** `…_x64-setup.exe` (per-user install, no admin needed) or `…_x64_en-US.msi` (system-wide)
+- **macOS:** `…_universal.dmg` (Apple Silicon and Intel)
+
+The builds aren't code-signed yet. On Windows, click **More info → Run anyway** at the SmartScreen warning.
+On macOS, right-click the app in Applications and choose **Open**, or use
+**System Settings → Privacy & Security → Open Anyway**.
+
 ## Features
 
 - Multiple servers, each with an optional fallback URL (e.g. LAN first, public address second)
