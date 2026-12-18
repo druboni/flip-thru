@@ -42,12 +42,27 @@ jobs:
           command -v tauri-driver || cargo install tauri-driver --locked
           command -v msedgedriver-tool || cargo install --git https://github.com/chippers/msedgedriver-tool
           mkdir -p "$RUNNER_TEMP/edgedriver" && cd "$RUNNER_TEMP/edgedriver" && msedgedriver-tool
-          echo "MSEDGEDRIVER=$(cygpath -w "$RUNNER_TEMP/edgedriver/msedgedriver.exe")" >> "$GITHUB_ENV"
+          cygpath -w "$RUNNER_TEMP/edgedriver" >> "$GITHUB_PATH"
 
       - name: Build app (debug, no installer)
         run: |
           npm ci
           npm run tauri build -- --debug --no-bundle
+
+      - name: Diagnose driver, WebView2 and app startup
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          "msedgedriver: " + (msedgedriver --version)
+          "WebView2 runtime: " + (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
+          "Edge browser: " + (Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+          $p = Start-Process src-tauri\target\debug\komga-desktop.exe -PassThru -RedirectStandardOutput app.out -RedirectStandardError app.err
+          Start-Sleep 15
+          "app exited: $($p.HasExited) code: $($p.ExitCode)"
+          "webview2 processes: " + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
+          if (-not $p.HasExited) { Stop-Process $p -Force }
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
+          "--- stdout"; Get-Content app.out; "--- stderr"; Get-Content app.err
 
       - name: Start test Komga
         run: |

@@ -24,15 +24,15 @@ export const config = {
       },
     },
   ],
-  logLevel: "warn",
+  logLevel: process.env.WDIO_LOG ?? "info",
   reporters: ["spec"],
   framework: "mocha",
   mochaOpts: { ui: "bdd", timeout: 180_000, bail: false },
   waitforTimeout: 20_000,
 
   beforeSession: () => {
-    const args = process.env.MSEDGEDRIVER ? ["--native-driver", process.env.MSEDGEDRIVER] : [];
-    tauriDriver = spawn(path.resolve(os.homedir(), ".cargo", "bin", "tauri-driver"), args, {
+    // msedgedriver is found on PATH (set up in CI), as in Tauri's example.
+    tauriDriver = spawn(path.resolve(os.homedir(), ".cargo", "bin", "tauri-driver"), [], {
       stdio: [null, process.stdout, process.stderr],
     });
   },
