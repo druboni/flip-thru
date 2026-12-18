@@ -144,14 +144,25 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     if (spreads.length) pageRef.current = current[0];
   }, [current, spreads.length]);
 
-  // Save progress (debounced). Queued natively if the server is unreachable.
+  // Save progress: debounced while paging, immediately on the last page, and
+  // flushed when the reader closes so a quick "Next book" can't drop it.
+  // Queued natively if the server is unreachable.
+  const pendingSave = useRef<{ page: number; completed: boolean } | null>(null);
+  const flushSave = useCallback(() => {
+    const p = pendingSave.current;
+    if (!p) return;
+    pendingSave.current = null;
+    saveProgress(serverId, bookId, p.page, p.completed).catch(() => {});
+  }, [serverId, bookId]);
   useEffect(() => {
     if (!data || !total) return;
-    const t = setTimeout(() => {
-      saveProgress(serverId, bookId, currentPage, currentPage >= total).catch(() => {});
-    }, 800);
+    const completed = currentPage >= total;
+    pendingSave.current = { page: currentPage, completed };
+    if (completed) return flushSave();
+    const t = setTimeout(flushSave, 800);
     return () => clearTimeout(t);
-  }, [data, serverId, bookId, currentPage, total]);
+  }, [data, currentPage, total, flushSave]);
+  useEffect(() => flushSave, [flushSave]);
 
   // Preload the next few spreads.
   useEffect(() => {

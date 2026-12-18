@@ -35,27 +35,40 @@ async function waitCount(sel, expected, timeout = 20_000) {
     timeoutMsg: `${sel}: expected ${expected} elements, got ${await count(sel)}`,
   });
 }
-/** Every <img> matching sel finished loading with real pixels. */
+/** Every on-screen <img> matching sel loaded with real pixels. Off-screen
+ *  covers are loading="lazy" and legitimately never load. */
+const visibleImages = (sel) =>
+  browser.execute((s) => {
+    const onScreen = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+    };
+    const imgs = [...document.querySelectorAll(s)].filter(onScreen);
+    return { total: imgs.length, broken: imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.src) };
+  }, sel);
 async function imagesLoaded(sel, timeout = 20_000) {
-  await browser.waitUntil(
-    () => browser.execute((s) => {
-      const imgs = [...document.querySelectorAll(s)];
-      return imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0);
-    }, sel),
-    {
-      timeout,
-      timeoutMsg: `images not loaded: ${JSON.stringify(
-        await browser.execute((s) => [...document.querySelectorAll(s)].filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.src), sel),
-      )}`,
-    },
-  );
+  let last;
+  await browser
+    .waitUntil(async () => {
+      last = await visibleImages(sel);
+      return last.total > 0 && last.broken.length === 0;
+    }, { timeout })
+    .catch(() => {
+      throw new Error(`images not loaded (${sel}): ${last?.total ?? 0} on screen, broken: ${JSON.stringify(last?.broken)}`);
+    });
 }
 async function komga(p) {
   const r = await fetch(KOMGA + p, { headers: { Authorization: AUTH } });
   if (!r.ok) throw new Error(`${p} → ${r.status}`);
   return r.json();
 }
+/** Back to Home with the sidebar, whatever state a previous test left. */
+async function home() {
+  await go("#/");
+  await $(".search").waitForDisplayed();
+}
 async function openSeries(title) {
+  await home();
   await $(".search").setValue(title);
   await browser.keys("Enter");
   const card = await $(`.card[title="${title}"]`);
@@ -102,6 +115,7 @@ describe("Komga Desktop (Windows)", () => {
   });
 
   it("library grid pages and filters", async () => {
+    await home();
     await $("a=All libraries").click();
     await waitCount(".grid .card", 60);
     await waitText("h1 .count", "74");
@@ -198,6 +212,7 @@ describe("Komga Desktop (Windows)", () => {
   });
 
   it("downloads a series", async () => {
+    await home();
     await openSeries("Test LTR Comic");
     await $("button=Download all").click();
     await $("a*=Downloads").click();
