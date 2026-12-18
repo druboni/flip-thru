@@ -44,25 +44,22 @@ jobs:
           mkdir -p "$RUNNER_TEMP/edgedriver" && cd "$RUNNER_TEMP/edgedriver" && msedgedriver-tool
           cygpath -w "$RUNNER_TEMP/edgedriver" >> "$GITHUB_PATH"
 
+      # tauri.e2e.conf.json makes the app open WebView2's debugging port itself.
+      # GitHub's Windows runners run elevated, and WebView2 150+ ignores the
+      # WEBVIEW2_* env vars msedgedriver relies on for elevated processes.
+      # Test builds only: never use that config for releases.
       - name: Build app (debug, no installer)
         run: |
           npm ci
-          npm run tauri build -- --debug --no-bundle
+          npm run tauri build -- --debug --no-bundle --config src-tauri/tauri.e2e.conf.json
 
-      - name: Diagnose driver, WebView2 and app startup
+      - name: Show driver and WebView2 versions
         shell: pwsh
         continue-on-error: true
         run: |
           "msedgedriver: " + (msedgedriver --version)
           "WebView2 runtime: " + (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
           "Edge browser: " + (Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
-          $p = Start-Process src-tauri\target\debug\komga-desktop.exe -PassThru -RedirectStandardOutput app.out -RedirectStandardError app.err
-          Start-Sleep 15
-          "app exited: $($p.HasExited) code: $($p.ExitCode)"
-          "webview2 processes: " + @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
-          if (-not $p.HasExited) { Stop-Process $p -Force }
-          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
-          "--- stdout"; Get-Content app.out; "--- stderr"; Get-Content app.err
 
       - name: Start test Komga
         run: |
