@@ -204,7 +204,7 @@ kbd { font: inherit; font-size: 12px; background: var(--panel-2); border: 1px so
 .zoom-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .help-panel { top: 62px; right: 14px; width: 460px; max-height: calc(100vh - 140px); overflow-y: auto; }
 .thumbs-panel {
-  position: absolute; inset: 0; z-index: 15; background: rgba(0, 0, 0, 0.82); overflow-y: auto; padding: 72px 24px 90px;
+  position: absolute; inset: 0; z-index: 9; background: rgba(0, 0, 0, 0.82); overflow-y: auto; padding: 72px 24px 90px;
 }
 .thumbs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px; max-width: 1400px; margin: 0 auto; }
 .thumbs-grid button { background: none; border: 2px solid transparent; padding: 3px; display: flex; flex-direction: column; gap: 4px; align-items: center; color: var(--muted); }
