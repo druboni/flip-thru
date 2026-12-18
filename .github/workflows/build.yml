@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
 
+# Pushing a v* tag builds both platforms and publishes a GitHub Release with
+# the installers attached. A manual run only uploads them as run artifacts.
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
@@ -33,6 +38,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Komga Desktop ${{ github.ref_name }}
+          releaseBody: Release notes are being written.
+          releaseDraft: false
+          prerelease: false
       - uses: actions/upload-artifact@v4
         with:
           name: komga-desktop-${{ matrix.platform }}
