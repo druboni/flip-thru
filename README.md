@@ -94,6 +94,28 @@ Delete `dev/test-server/data` to reset. Tests skip themselves if the server isn'
 `READONLY=1 KOMGA_URL=… KOMGA_USER=… KOMGA_PASS=… node dev/smoke.ts` checks a real server
 without changing read progress.
 
+## Android
+
+The same app builds for Android phones and tablets (Android 7+), with a phone layout: slide-out menu,
+swipe to turn pages, pinch to zoom, long-press a cover for its menu. On Android, credentials are kept
+in the app's private storage rather than a system keychain.
+
+Build it on a Mac with Android Studio installed (for the SDK) plus the NDK and Rust Android target:
+
+```sh
+sdkmanager --install "ndk;30.0.16248370"
+rustup target add aarch64-linux-android
+export NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370
+npm run tauri android build -- --target aarch64 --apk
+```
+
+The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. Release builds are
+signed with the key named in `src-tauri/gen/android/keystore.properties` (git-ignored; `storeFile`,
+`password`, `keyAlias`). Without that file the APK is unsigned and won't install. Keep the key:
+updates must be signed with the same one, or Android makes you uninstall (losing downloads) first.
+
+For a quick debug build on an emulator or a USB-connected phone: `npm run tauri android dev`.
+
 ## Not yet supported
 
-EPUB (text) books, download cancellation, app auto-update, code signing.
+EPUB (text) books, download cancellation, app auto-update, code signing, iOS.

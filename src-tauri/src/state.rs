@@ -8,7 +8,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
 
-#[cfg_attr(debug_assertions, allow(dead_code))]
+#[cfg_attr(any(debug_assertions, target_os = "android"), allow(dead_code))]
 const KEYRING_SERVICE: &str = "com.briansmith.flipthru";
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -178,31 +178,33 @@ impl AppState {
     // Release builds use the OS keychain. Debug builds use a file in the app
     // data dir instead: unsigned dev binaries change identity on every
     // rebuild, so macOS would ask for the keychain password each time.
+    // Android has no keyring backend, so it always uses the file, which sits
+    // in the app's private storage (readable only by this app).
 
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(debug_assertions, target_os = "android")))]
     fn secret_set(&self, id: &str, raw: &str) -> Result<(), String> {
         keyring::Entry::new(KEYRING_SERVICE, id)
             .and_then(|e| e.set_password(raw))
             .map_err(|e| format!("Could not save credentials to the system keychain: {e}"))
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(debug_assertions, target_os = "android")))]
     fn secret_get(&self, id: &str) -> Result<String, String> {
         keyring::Entry::new(KEYRING_SERVICE, id).and_then(|e| e.get_password()).map_err(|e| e.to_string())
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(debug_assertions, target_os = "android")))]
     fn secret_delete(&self, id: &str) {
         if let Ok(e) = keyring::Entry::new(KEYRING_SERVICE, id) {
             let _ = e.delete_credential();
         }
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, target_os = "android"))]
     fn dev_secrets(&self) -> (PathBuf, HashMap<String, String>) {
-        let path = self.data_dir.join("dev-secrets.json");
+        let path = self.data_dir.join(if cfg!(debug_assertions) { "dev-secrets.json" } else { "secrets.json" });
         let map = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         (path, map)
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, target_os = "android"))]
     fn write_dev_secrets(path: &std::path::Path, map: &HashMap<String, String>) -> Result<(), String> {
         std::fs::write(path, serde_json::to_vec_pretty(map).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         #[cfg(unix)]
@@ -212,17 +214,17 @@ impl AppState {
         }
         Ok(())
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, target_os = "android"))]
     fn secret_set(&self, id: &str, raw: &str) -> Result<(), String> {
         let (path, mut map) = self.dev_secrets();
         map.insert(id.to_string(), raw.to_string());
         Self::write_dev_secrets(&path, &map)
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, target_os = "android"))]
     fn secret_get(&self, id: &str) -> Result<String, String> {
-        self.dev_secrets().1.remove(id).ok_or_else(|| "not in dev-secrets.json".to_string())
+        self.dev_secrets().1.remove(id).ok_or_else(|| "credentials not found".to_string())
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, target_os = "android"))]
     fn secret_delete(&self, id: &str) {
         let (path, mut map) = self.dev_secrets();
         if map.remove(id).is_some() {

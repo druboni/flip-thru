@@ -313,6 +313,56 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     return () => window.removeEventListener("mousemove", move);
   }, []);
 
+  // ---------- touch: swipe to turn, pinch to zoom ----------
+
+  const turnRef = useRef({ goLeft, goRight });
+  turnRef.current = { goLeft, goRight };
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || vertical) return;
+    type T = { x: number; y: number; at: number } | { pinch: number; zoom: number; cx: number; cy: number };
+    let t: T | null = null;
+    const gap = (ts: TouchList) => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const [a, b] = [e.touches[0], e.touches[1]];
+        t = { pinch: gap(e.touches), zoom: zoomRef.current, cx: (a.clientX + b.clientX) / 2, cy: (a.clientY + b.clientY) / 2 };
+      } else if (e.touches.length === 1 && !t) {
+        t = { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() };
+      }
+    };
+    const move = (e: TouchEvent) => {
+      if (t && "pinch" in t && e.touches.length === 2) {
+        e.preventDefault();
+        setZoom((t.zoom * gap(e.touches)) / t.pinch, t.cx, t.cy);
+      }
+    };
+    const end = (e: TouchEvent) => {
+      const s = t;
+      if (e.touches.length === 0) t = null;
+      if (!s || "pinch" in s) return;
+      const c = e.changedTouches[0];
+      const dx = c.clientX - s.x;
+      const dy = c.clientY - s.y;
+      // A quick horizontal swipe turns the page, unless the page itself scrolls sideways (zoomed in).
+      const pans = el.scrollWidth > el.clientWidth + 2;
+      if (!pans && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - s.at < 700) {
+        if (dx < 0) turnRef.current.goRight();
+        else turnRef.current.goLeft();
+      }
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    };
+  }, [vertical, setZoom, data]);
+
   // ---------- keyboard ----------
 
   useEffect(() => {
@@ -485,10 +535,10 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
         <button className={panel === "settings" ? "on" : ""} onClick={() => togglePanel("settings")} title="Reader settings (S)">
           ⚙ View
         </button>
-        <button className={panel === "help" ? "on" : ""} onClick={() => togglePanel("help")} title="Keyboard shortcuts (?)">
+        <button className={`desktop-only ${panel === "help" ? "on" : ""}`} onClick={() => togglePanel("help")} title="Keyboard shortcuts (?)">
           ?
         </button>
-        <button onClick={toggleFullscreen} title="Fullscreen (F)">
+        <button className="desktop-only" onClick={toggleFullscreen} title="Fullscreen (F)">
           ⛶
         </button>
       </header>

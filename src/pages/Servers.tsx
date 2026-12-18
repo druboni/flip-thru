@@ -78,7 +78,7 @@ function ServerForm({ existing, onDone }: { existing?: Server; onDone: (s: Serve
       <button className="primary" disabled={busy}>
         {busy ? "Connecting…" : existing ? "Save" : "Connect"}
       </button>
-      <p className="hint">Credentials are stored in your system keychain.</p>
+      <p className="hint">Credentials are stored securely on this device.</p>
     </form>
   );
 }

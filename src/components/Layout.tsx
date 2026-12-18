@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { komga } from "../lib/api";
 import { useAsync, useDownloads, useServer, useServers } from "../lib/store";
 
@@ -12,6 +12,10 @@ export default function Layout() {
   const libs = useAsync(() => komga.libraries(server.id), [server.id]);
   const activeCount = Object.values(active).filter((p) => !p.error).length;
   const searchRef = useRef<HTMLInputElement>(null);
+  const [drawer, setDrawer] = useState(false);
+  const loc = useLocation();
+  // The phone layout's slide-out menu closes whenever you navigate.
+  useEffect(() => setDrawer(false), [loc.pathname, loc.search]);
 
   // Ctrl/⌘+F or "/" focuses search.
   useEffect(() => {
@@ -33,7 +37,16 @@ export default function Layout() {
   };
 
   return (
-    <div className="app">
+    <div className={`app ${drawer ? "drawer-open" : ""}`}>
+      <header className="mobile-bar">
+        <button className="icon-button" onClick={() => setDrawer(true)} aria-label="Menu">
+          ☰
+        </button>
+        <form onSubmit={search}>
+          <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
+        </form>
+      </header>
+      <div className="backdrop" onClick={() => setDrawer(false)} />
       <aside className="sidebar">
         <div className="brand">Flip Thru</div>
         {servers.length > 1 ? (
@@ -74,7 +87,7 @@ export default function Layout() {
           <div className="nav-heading">Lists</div>
           <NavLink to="/collections">Collections</NavLink>
           <NavLink to="/readlists">Read Lists</NavLink>
-          <div className="nav-heading">This computer</div>
+          <div className="nav-heading">This device</div>
           <NavLink to="/downloads">
             Downloads {activeCount > 0 && <span className="badge">{activeCount}</span>}
           </NavLink>

@@ -198,9 +198,11 @@ async fn flush_progress(state: State<'_, AppState>) -> CmdResult<usize> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        // Remembers window size, position and maximized state between launches.
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+    let builder = tauri::Builder::default();
+    // Remembers window size, position and maximized state between launches.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
+    builder
         .setup(|app| {
             let dir = app.path().app_data_dir().expect("app data dir");
             app.manage(AppState::new(dir));
