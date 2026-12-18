@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# One-time setup of the test Komga: admin account, library, reading
+# directions, and an API key. Safe to re-run.
+set -euo pipefail
+cd "$(dirname "$0")"
+URL=http://localhost:25601
+EMAIL=admin@test.local
+PASS=testpass123
+AUTH=(-u "$EMAIL:$PASS")
+
+echo "Waiting for Komga…"
+until curl -sf "$URL/api/v1/claim" >/dev/null; do sleep 2; done
+
+if [ "$(curl -s "$URL/api/v1/claim" | python3 -c 'import sys,json;print(json.load(sys.stdin)["isClaimed"])')" = "False" ]; then
+  curl -sf -X POST "$URL/api/v1/claim" -H "X-Komga-Email: $EMAIL" -H "X-Komga-Password: $PASS" >/dev/null
+  echo "Created admin $EMAIL"
+fi
+
+LIB=$(curl -sf "${AUTH[@]}" "$URL/api/v1/libraries" | python3 -c 'import sys,json;l=[x["id"] for x in json.load(sys.stdin) if x["name"]=="Test Comics"];print(l[0] if l else "")')
+if [ -z "$LIB" ]; then
+  LIB=$(curl -sf "${AUTH[@]}" -X POST "$URL/api/v1/libraries" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"Test Comics\",\"root\":\"$PWD/library\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+  echo "Created library $LIB"
+fi
+
+echo "Waiting for scan…"
+for _ in $(seq 1 90); do
+  N=$(curl -sf "${AUTH[@]}" "$URL/api/v1/books?size=1&media_status=READY" | python3 -c 'import sys,json;print(json.load(sys.stdin)["totalElements"])')
+  [ "$N" -ge 78 ] && break
+  sleep 2
+done
+echo "Books analyzed: $N/78"
+
+series_id() {
+  curl -sf "${AUTH[@]}" -G "$URL/api/v1/series" --data-urlencode "search=$1" | python3 -c "import sys,json;print([s['id'] for s in json.load(sys.stdin)['content'] if s['name']=='$1'][0])"
+}
+curl -sf "${AUTH[@]}" -X PATCH "$URL/api/v1/series/$(series_id 'Test Webtoon')/metadata" -H 'Content-Type: application/json' -d '{"readingDirection":"WEBTOON"}'
+curl -sf "${AUTH[@]}" -X PATCH "$URL/api/v1/series/$(series_id 'Test Manga')/metadata" -H 'Content-Type: application/json' -d '{"readingDirection":"RIGHT_TO_LEFT"}'
+echo "Set reading directions"
+
+if [ ! -f data/apikey.txt ]; then
+  curl -sf "${AUTH[@]}" -X POST "$URL/api/v2/users/me/api-keys" -H 'Content-Type: application/json' -d '{"comment":"komga-desktop test"}' \
+    | python3 -c 'import sys,json;print(json.load(sys.stdin)["key"])' > data/apikey.txt
+fi
+echo
+echo "Test server ready:"
+echo "  URL       $URL"
+echo "  Login     $EMAIL / $PASS"
+echo "  API key   $(cat data/apikey.txt)"

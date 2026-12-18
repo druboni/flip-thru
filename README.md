@@ -1,0 +1,77 @@
+# Komga Desktop
+
+A desktop comic reader for [Komga](https://komga.org), for macOS and Windows. Built with Tauri 2 + React/TypeScript.
+
+## Features
+
+- Multiple servers, each with an optional fallback URL (e.g. LAN first, public address second)
+- Credentials stored in the OS keychain (macOS Keychain / Windows Credential Manager)
+- Home shelves: Keep Reading, On Deck, recently added/updated
+- Library browsing with search, read-status/publisher/genre filters and sorting
+- Reader: left-to-right, right-to-left (manga), vertical scroll (webtoon); single or two-page spreads
+  (wide pages stand alone, optional cover-alone); fit screen/width/height/original; page preloading
+- Read progress synced to Komga; queued and retried when offline
+- Offline downloads: read downloaded books with no connection
+
+## Keyboard (reader)
+
+| Key | Action |
+| --- | --- |
+| ← / → | Previous/next page (swapped in manga mode) |
+| Space / Shift+Space, PgDn / PgUp | Next / previous |
+| Home / End | First / last page |
+| D | Toggle single/two-page |
+| F | Fullscreen |
+| Esc | Leave fullscreen, then back to series |
+
+Click the left/right third of the page to turn pages; click the middle to show/hide the toolbars.
+
+## How it works
+
+- `src-tauri/src/state.rs`: server list (`<app data>/servers.json`), keychain secrets, authenticated
+  HTTP with URL fallback.
+- `src-tauri/src/protocol.rs`: `kimg://` URI scheme. The webview loads images through it so credentials
+  never touch the frontend, and downloaded pages/thumbnails are served from disk first.
+- `src-tauri/src/downloads.rs`: offline storage at `<app data>/downloads/<server>/<book>/`.
+- `src-tauri/src/lib.rs`: commands, including a generic `api` passthrough plus the read-progress queue
+  (`<app data>/pending-progress.json`).
+- `src/`: React UI (`pages/Reader.tsx` is the reader).
+
+App data: `~/Library/Application Support/com.briansmith.komgadesktop` on macOS,
+`%APPDATA%\com.briansmith.komgadesktop` on Windows.
+
+## Develop
+
+Prerequisites: Node 20+, Rust (rustup), Xcode command-line tools on macOS / WebView2 + MSVC build tools on Windows.
+
+```sh
+npm install
+npm run tauri dev      # run with hot reload
+npm run tauri build    # .app/.dmg on macOS, .msi/.exe on Windows
+```
+
+Windows installers must be built on Windows; the `build` GitHub Actions workflow builds both
+platforms (run it manually or push a `v*` tag).
+
+## Test server and tests
+
+`dev/test-server/` runs a throwaway Komga on `http://localhost:25601` with a generated library
+(LTR comic with a two-page spread, RTL manga, webtoon strips, a 120-page book, 70 filler series).
+Pages show `<book>-<page>` so ordering is easy to check. Needs Java 17+.
+
+```sh
+dev/test-server/start.sh            # first run downloads the Komga jar; Ctrl-C to stop
+dev/test-server/setup.sh            # once: admin account, library, reading directions, API key
+node dev/smoke.ts                   # every Komga endpoint the UI uses (src/lib/komga.ts)
+cd src-tauri && cargo test          # auth, URL fallback, image protocol, downloads, offline progress
+```
+
+Login: `admin@test.local` / `testpass123` (API key in `dev/test-server/data/apikey.txt`).
+Delete `dev/test-server/data` to reset. Tests skip themselves if the server isn't running.
+
+`READONLY=1 KOMGA_URL=… KOMGA_USER=… KOMGA_PASS=… node dev/smoke.ts` checks a real server
+without changing read progress.
+
+## Not yet supported
+
+EPUB (text) books, download cancellation, app auto-update, code signing.

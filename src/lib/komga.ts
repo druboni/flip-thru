@@ -1,0 +1,79 @@
+// Komga REST endpoints used by the app. Kept free of Tauri imports so the
+// dev smoke test (dev/smoke.ts) can exercise the exact same paths over fetch.
+import type { Book, BookPage, Library, Paged, ReadStatus, Series } from "./types";
+
+export type Call = <T>(serverId: string, path: string, method?: string, body?: unknown) => Promise<T>;
+
+
+function qs(params: Record<string, string | number | boolean | string[] | undefined | null>): string {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    if (Array.isArray(v)) v.forEach((x) => u.append(k, x));
+    else u.append(k, String(v));
+  }
+  const s = u.toString();
+  return s ? `?${s}` : "";
+}
+
+export interface SeriesQuery {
+  libraryId?: string;
+  search?: string;
+  readStatus?: ReadStatus[];
+  publisher?: string;
+  genre?: string;
+  sort?: string;
+  page?: number;
+  size?: number;
+}
+
+export function makeKomga(api: Call) {
+  return {
+  libraries: (s: string) => api<Library[]>(s, "/api/v1/libraries"),
+
+  series: (s: string, q: SeriesQuery = {}) =>
+    api<Paged<Series>>(
+      s,
+      "/api/v1/series" +
+        qs({
+          library_id: q.libraryId,
+          search: q.search,
+          read_status: q.readStatus,
+          publisher: q.publisher,
+          genre: q.genre,
+          sort: q.sort ?? "metadata.titleSort,asc",
+          page: q.page ?? 0,
+          size: q.size ?? 60,
+        }),
+    ),
+  seriesById: (s: string, id: string) => api<Series>(s, `/api/v1/series/${id}`),
+  seriesBooks: (s: string, id: string) =>
+    api<Paged<Book>>(s, `/api/v1/series/${id}/books` + qs({ unpaged: true, sort: "metadata.numberSort,asc" })),
+  newSeries: (s: string, libraryId?: string) =>
+    api<Paged<Series>>(s, "/api/v1/series/new" + qs({ library_id: libraryId, size: 20 })),
+  updatedSeries: (s: string, libraryId?: string) =>
+    api<Paged<Series>>(s, "/api/v1/series/updated" + qs({ library_id: libraryId, size: 20 })),
+  markSeriesRead: (s: string, id: string) => api<void>(s, `/api/v1/series/${id}/read-progress`, "POST"),
+  markSeriesUnread: (s: string, id: string) => api<void>(s, `/api/v1/series/${id}/read-progress`, "DELETE"),
+
+  keepReading: (s: string, libraryId?: string) =>
+    api<Paged<Book>>(
+      s,
+      "/api/v1/books" + qs({ library_id: libraryId, read_status: ["IN_PROGRESS"], sort: "readProgress.readDate,desc", size: 20 }),
+    ),
+  onDeck: (s: string, libraryId?: string) =>
+    api<Paged<Book>>(s, "/api/v1/books/ondeck" + qs({ library_id: libraryId, size: 20 })),
+  searchBooks: (s: string, search: string) =>
+    api<Paged<Book>>(s, "/api/v1/books" + qs({ search, size: 30, sort: "metadata.title,asc" })),
+  book: (s: string, id: string) => api<Book>(s, `/api/v1/books/${id}`),
+  bookPages: (s: string, id: string) => api<BookPage[]>(s, `/api/v1/books/${id}/pages`),
+  nextBook: (s: string, id: string) => api<Book>(s, `/api/v1/books/${id}/next`).catch(() => null),
+  prevBook: (s: string, id: string) => api<Book>(s, `/api/v1/books/${id}/previous`).catch(() => null),
+  markBookUnread: (s: string, id: string) => api<void>(s, `/api/v1/books/${id}/read-progress`, "DELETE"),
+
+  genres: (s: string, libraryId?: string) => api<string[]>(s, "/api/v1/genres" + qs({ library_id: libraryId })),
+  publishers: (s: string, libraryId?: string) => api<string[]>(s, "/api/v1/publishers" + qs({ library_id: libraryId })),
+};
+}
+
+
