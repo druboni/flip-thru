@@ -5,7 +5,7 @@ client and is not affiliated with the Komga project. Built with Tauri 2 + React/
 
 ## Download
 
-**[Download the latest release](https://github.com/druboni/komga-desktop/releases/latest)**
+**[Download the latest release](https://github.com/druboni/flip-thru/releases/latest)**
 
 - **Windows:** `…_x64-setup.exe` (per-user install, no admin needed) or `…_x64_en-US.msi` (system-wide)
 - **macOS:** `…_universal.dmg` (Apple Silicon and Intel)
