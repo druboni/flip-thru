@@ -1,6 +1,7 @@
-# Komga Desktop
+# Flip Thru
 
-A desktop comic reader for [Komga](https://komga.org), for macOS and Windows. Built with Tauri 2 + React/TypeScript.
+A comic reader for [Komga](https://komga.org), for macOS and Windows. Flip Thru is an independent
+client and is not affiliated with the Komga project. Built with Tauri 2 + React/TypeScript.
 
 ## Download
 
@@ -48,8 +49,8 @@ Click the left/right third of the page to turn pages; click the middle to show/h
   (`<app data>/pending-progress.json`).
 - `src/`: React UI (`pages/Reader.tsx` is the reader).
 
-App data: `~/Library/Application Support/com.briansmith.komgadesktop` on macOS,
-`%APPDATA%\com.briansmith.komgadesktop` on Windows.
+App data: `~/Library/Application Support/com.briansmith.flipthru` on macOS,
+`%APPDATA%\com.briansmith.flipthru` on Windows.
 
 ## Develop
 

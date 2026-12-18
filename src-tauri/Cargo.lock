@@ -801,6 +801,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "flip-thru"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "keyring",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1641,21 +1656,6 @@ dependencies = [
  "security-framework 3.7.0",
  "windows-sys 0.60.2",
  "zeroize",
-]
-
-[[package]]
-name = "komga-desktop"
-version = "0.1.0"
-dependencies = [
- "futures",
- "keyring",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tokio",
- "uuid",
 ]
 
 [[package]]

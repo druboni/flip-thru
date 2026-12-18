@@ -88,8 +88,8 @@ export function Welcome() {
   const { refresh, setCurrent } = useServers();
   return (
     <div className="welcome">
-      <h1>Komga Desktop</h1>
-      <p>Connect to your Komga server to get started.</p>
+      <h1>Flip Thru</h1>
+      <p>A comic reader for Komga. Connect to your Komga server to get started.</p>
       <ServerForm
         onDone={async (s) => {
           setCurrent(s.id);

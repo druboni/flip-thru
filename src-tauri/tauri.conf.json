@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Komga Desktop",
+  "productName": "Flip Thru",
   "version": "0.1.0",
-  "identifier": "com.briansmith.komgadesktop",
+  "identifier": "com.briansmith.flipthru",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Komga Desktop",
+        "title": "Flip Thru",
         "width": 1280,
         "height": 860,
         "minWidth": 800,
@@ -40,6 +40,6 @@
       "icons/icon.ico"
     ],
     "category": "Entertainment",
-    "shortDescription": "Comic reader for Komga"
+    "shortDescription": "A comic reader for Komga"
   }
 }

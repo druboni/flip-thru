@@ -41,7 +41,7 @@ curl -sf "${AUTH[@]}" -X PATCH "$URL/api/v1/series/$(series_id 'Test Manga')/met
 echo "Set reading directions"
 
 if [ ! -f data/apikey.txt ]; then
-  curl -sf "${AUTH[@]}" -X POST "$URL/api/v2/users/me/api-keys" -H 'Content-Type: application/json' -d '{"comment":"komga-desktop test"}' \
+  curl -sf "${AUTH[@]}" -X POST "$URL/api/v2/users/me/api-keys" -H 'Content-Type: application/json' -d '{"comment":"flip-thru test"}' \
     | "$PY" -c 'import sys,json;print(json.load(sys.stdin)["key"])' > data/apikey.txt
 fi
 echo

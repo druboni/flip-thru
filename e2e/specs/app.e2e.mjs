@@ -80,7 +80,7 @@ async function errors() {
   return browser.execute(() => window.__errs ?? []);
 }
 
-describe("Komga Desktop (Windows)", () => {
+describe("Flip Thru (Windows)", () => {
   before(async () => {
     await browser.execute(() => {
       window.__errs = [];
@@ -99,7 +99,7 @@ describe("Komga Desktop (Windows)", () => {
   });
 
   it("connects to the test server from the welcome screen", async () => {
-    await $("h1=Komga Desktop").waitForDisplayed({ timeout: 60_000 });
+    await $("h1=Flip Thru").waitForDisplayed({ timeout: 60_000 });
     await shot("welcome");
     const inputs = await $$(".server-form input");
     await inputs[0].setValue("Test Komga");

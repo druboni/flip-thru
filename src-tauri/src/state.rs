@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
 
 #[cfg_attr(debug_assertions, allow(dead_code))]
-const KEYRING_SERVICE: &str = "com.briansmith.komgadesktop";
+const KEYRING_SERVICE: &str = "com.briansmith.flipthru";
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -155,7 +155,7 @@ impl AppState {
                 reqwest::Client::builder()
                     .connect_timeout(Duration::from_secs(4))
                     .cookie_store(true)
-                    .user_agent(concat!("KomgaDesktop/", env!("CARGO_PKG_VERSION")))
+                    .user_agent(concat!("FlipThru/", env!("CARGO_PKG_VERSION")))
                     .build()
                     .expect("http client")
             })

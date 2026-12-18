@@ -29,7 +29,7 @@ fn server(id: &str, url: &str, alt: Option<&str>, auth: &Auth) -> Server {
 }
 
 fn temp_state() -> AppState {
-    let dir: PathBuf = std::env::temp_dir().join(format!("komga-desktop-test-{}", uuid::Uuid::new_v4()));
+    let dir: PathBuf = std::env::temp_dir().join(format!("flip-thru-test-{}", uuid::Uuid::new_v4()));
     AppState::new(dir)
 }
 

@@ -20,7 +20,7 @@ export default function Layout() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">Komga Desktop</div>
+        <div className="brand">Flip Thru</div>
         {servers.length > 1 ? (
           <select
             className="server-select"

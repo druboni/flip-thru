@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const exe = process.platform === "win32" ? "komga-desktop.exe" : "komga-desktop";
+const exe = process.platform === "win32" ? "flip-thru.exe" : "flip-thru";
 let tauriDriver;
 
 export const config = {
