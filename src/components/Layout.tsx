@@ -39,6 +39,12 @@ export default function Layout() {
   return (
     <div className={`app ${drawer ? "drawer-open" : ""}`}>
       <header className="mobile-bar">
+        {/* Phones without a hardware Back button (iPhone) need one on screen. */}
+        {loc.key !== "default" && loc.pathname !== "/" && (
+          <button className="icon-button mobile-back" onClick={() => nav(-1)} aria-label="Back">
+            ‹
+          </button>
+        )}
         <button className="icon-button" onClick={() => setDrawer(true)} aria-label="Menu">
           ☰
         </button>

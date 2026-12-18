@@ -69,9 +69,38 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: (M
 /** State + handlers for a card that opens a Menu on right-click or from a ⋯ button. */
 export function useMenu() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  // iOS doesn't fire contextmenu on a long press, so time one ourselves.
+  const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
+  const cancel = () => {
+    if (press.current) clearTimeout(press.current.timer);
+  };
   return {
     at,
     close: () => setAt(null),
+    onTouchStart: (e: React.TouchEvent) => {
+      cancel();
+      const t = e.touches[0];
+      const p = { x: t.clientX, y: t.clientY, fired: false, timer: 0 };
+      p.timer = window.setTimeout(() => {
+        p.fired = true;
+        setAt({ x: p.x, y: p.y });
+      }, 500);
+      press.current = p;
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const p = press.current;
+      const t = e.touches[0];
+      if (p && Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) cancel();
+    },
+    onTouchEnd: cancel,
+    /** Swallow the tap that ends a long press so it doesn't also open the card. */
+    onClickCapture: (e: React.MouseEvent) => {
+      if (press.current?.fired) {
+        e.preventDefault();
+        e.stopPropagation();
+        press.current = null;
+      }
+    },
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       setAt({ x: e.clientX, y: e.clientY });

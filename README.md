@@ -116,6 +116,25 @@ updates must be signed with the same one, or Android makes you uninstall (losing
 
 For a quick debug build on an emulator or a USB-connected phone: `npm run tauri android dev`.
 
+## iOS
+
+The same app builds for iPhone and iPad (iOS 15+) with the phone layout plus an on-screen ‹ Back button
+and long-press menus. Credentials go in the iOS Keychain. It asks for Local Network access the first time
+it reaches a LAN address; that's needed for a server like `http://192.168.x.x:25600`.
+
+Needs Xcode (with an iOS Simulator runtime matching its SDK), CocoaPods (`brew install cocoapods`)
+and the Rust iOS targets:
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+npm run tauri ios build -- --target aarch64        # signed .ipa for a registered iPhone
+xcrun devicectl device install app --device <UDID> "src-tauri/gen/apple/build/arm64/Flip Thru.ipa"
+npm run tauri ios build -- --debug --target aarch64-sim   # simulator build
+```
+
+Signing uses the Apple team in `bundle.iOS.developmentTeam` (tauri.conf.json); the phone must be registered
+in that team's development profile. Extra Info.plist keys live in `src-tauri/Info.ios.plist`.
+
 ## Not yet supported
 
-EPUB (text) books, download cancellation, app auto-update, code signing, iOS.
+EPUB (text) books, download cancellation, app auto-update, desktop code signing.

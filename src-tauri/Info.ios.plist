@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by the Tauri CLI into the generated iOS Info.plist. -->
+<plist version="1.0">
+<dict>
+	<!-- Required before iOS lets the app reach a Komga server on the home network (192.168.x.x). -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Flip Thru connects to your Komga server on your local network.</string>
+	<!-- Light status bar text over the app's dark chrome. -->
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
+</dict>
+</plist>

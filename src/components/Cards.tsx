@@ -1,8 +1,21 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { bookLabel, bookThumb, collectionThumb, komga, readListThumb, seriesThumb } from "../lib/api";
+import {
+  bookLabel,
+  bookThumb,
+  collectionThumb,
+  komga,
+  readListThumb,
+  seriesThumb,
+} from "../lib/api";
 import { useDownloads } from "../lib/store";
-import type { Book, Collection, ReadList, ReadProgress, Series } from "../lib/types";
+import type {
+  Book,
+  Collection,
+  ReadList,
+  ReadProgress,
+  Series,
+} from "../lib/types";
 import { Menu, useMenu } from "./Menu";
 
 function MenuButton({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
@@ -13,18 +26,40 @@ function MenuButton({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
   );
 }
 
-export function SeriesCard({ serverId, s, onChange }: { serverId: string; s: Series; onChange?: () => void }) {
+export function SeriesCard({
+  serverId,
+  s,
+  onChange,
+}: {
+  serverId: string;
+  s: Series;
+  onChange?: () => void;
+}) {
   const { start } = useDownloads();
   const menu = useMenu();
   const [readOverride, setReadOverride] = useState<boolean | null>(null);
-  const unread = readOverride === true ? 0 : readOverride === false ? s.booksCount : s.booksUnreadCount + s.booksInProgressCount;
+  const unread =
+    readOverride === true
+      ? 0
+      : readOverride === false
+        ? s.booksCount
+        : s.booksUnreadCount + s.booksInProgressCount;
   const after = (read: boolean) => () => {
     setReadOverride(read);
     onChange?.();
   };
   return (
     <>
-      <Link className="card" to={`/series/${s.id}`} title={s.metadata.title} onContextMenu={menu.onContextMenu}>
+      <Link
+        className="card"
+        to={`/series/${s.id}`}
+        title={s.metadata.title}
+        onContextMenu={menu.onContextMenu}
+        onTouchStart={menu.onTouchStart}
+        onTouchMove={menu.onTouchMove}
+        onTouchEnd={menu.onTouchEnd}
+        onClickCapture={menu.onClickCapture}
+      >
         <div className="cover">
           <img loading="lazy" src={seriesThumb(serverId, s.id)} alt="" />
           {unread > 0 && <span className="corner">{unread}</span>}
@@ -41,15 +76,28 @@ export function SeriesCard({ serverId, s, onChange }: { serverId: string; s: Ser
           onClose={menu.close}
           items={[
             unread > 0
-              ? { label: "Mark series as read", onSelect: () => komga.markSeriesRead(serverId, s.id).then(after(true)) }
+              ? {
+                  label: "Mark series as read",
+                  onSelect: () =>
+                    komga.markSeriesRead(serverId, s.id).then(after(true)),
+                }
               : null,
             unread < s.booksCount
-              ? { label: "Mark series as unread", onSelect: () => komga.markSeriesUnread(serverId, s.id).then(after(false)) }
+              ? {
+                  label: "Mark series as unread",
+                  onSelect: () =>
+                    komga.markSeriesUnread(serverId, s.id).then(after(false)),
+                }
               : null,
             {
               label: "Download unread books",
               onSelect: () =>
-                komga.seriesBooks(serverId, s.id).then((r) => start(serverId, r.content.filter((b) => !b.readProgress?.completed))),
+                komga.seriesBooks(serverId, s.id).then((r) =>
+                  start(
+                    serverId,
+                    r.content.filter((b) => !b.readProgress?.completed),
+                  ),
+                ),
             },
           ]}
         />
@@ -75,26 +123,50 @@ export function BookCard({
   const { isDownloaded, progress, start, remove } = useDownloads();
   const nav = useNavigate();
   const menu = useMenu();
-  const [rpOverride, setRpOverride] = useState<ReadProgress | null | undefined>(undefined);
+  const [rpOverride, setRpOverride] = useState<ReadProgress | null | undefined>(
+    undefined,
+  );
   const rp = rpOverride === undefined ? b.readProgress : rpOverride;
-  const pct = rp ? (rp.completed ? 100 : Math.round((rp.page / Math.max(1, b.media.pagesCount)) * 100)) : 0;
+  const pct = rp
+    ? rp.completed
+      ? 100
+      : Math.round((rp.page / Math.max(1, b.media.pagesCount)) * 100)
+    : 0;
   const dl = progress(serverId, b.id);
   const downloaded = isDownloaded(serverId, b.id);
   const href = `/read/${serverId}/${b.id}${readList ? `?readlist=${readList}` : ""}`;
   const setRead = (completed: boolean) =>
-    (completed ? komga.markBookRead(serverId, b.id) : komga.markBookUnread(serverId, b.id)).then(() => {
-      setRpOverride(completed ? { page: b.media.pagesCount, completed: true } : null);
+    (completed
+      ? komga.markBookRead(serverId, b.id)
+      : komga.markBookUnread(serverId, b.id)
+    ).then(() => {
+      setRpOverride(
+        completed ? { page: b.media.pagesCount, completed: true } : null,
+      );
       onChange?.();
     });
 
   return (
     <>
-      <Link className="card" to={href} title={bookLabel(b)} onContextMenu={menu.onContextMenu}>
+      <Link
+        className="card"
+        to={href}
+        title={bookLabel(b)}
+        onContextMenu={menu.onContextMenu}
+        onTouchStart={menu.onTouchStart}
+        onTouchMove={menu.onTouchMove}
+        onTouchEnd={menu.onTouchEnd}
+        onClickCapture={menu.onClickCapture}
+      >
         <div className={`cover ${rp?.completed ? "read" : ""}`}>
           <img loading="lazy" src={bookThumb(serverId, b.id)} alt="" />
           {!rp && <span className="corner unread-dot" />}
           {downloaded && <span className="offline-tag">Offline</span>}
-          {dl && !dl.error && <span className="offline-tag">{dl.total ? Math.round((dl.done / dl.total) * 100) : 0}%</span>}
+          {dl && !dl.error && (
+            <span className="offline-tag">
+              {dl.total ? Math.round((dl.done / dl.total) * 100) : 0}%
+            </span>
+          )}
           {pct > 0 && pct < 100 && (
             <div className="progress">
               <div style={{ width: `${pct}%` }} />
@@ -111,14 +183,34 @@ export function BookCard({
           onClose={menu.close}
           items={[
             rp && !rp.completed
-              ? { label: "Read from the beginning", onSelect: () => nav(`${href}${readList ? "&" : "?"}page=1`) }
+              ? {
+                  label: "Read from the beginning",
+                  onSelect: () => nav(`${href}${readList ? "&" : "?"}page=1`),
+                }
               : null,
-            !rp?.completed ? { label: "Mark as read", onSelect: () => setRead(true) } : null,
-            rp ? { label: "Mark as unread", onSelect: () => setRead(false) } : null,
+            !rp?.completed
+              ? { label: "Mark as read", onSelect: () => setRead(true) }
+              : null,
+            rp
+              ? { label: "Mark as unread", onSelect: () => setRead(false) }
+              : null,
             downloaded
-              ? { label: "Remove download", danger: true, onSelect: () => remove(serverId, b.id) }
-              : { label: dl && !dl.error ? "Downloading…" : "Download", disabled: !!dl && !dl.error, onSelect: () => start(serverId, [b]) },
-            showSeries ? { label: "Go to series", onSelect: () => nav(`/series/${b.seriesId}`) } : null,
+              ? {
+                  label: "Remove download",
+                  danger: true,
+                  onSelect: () => remove(serverId, b.id),
+                }
+              : {
+                  label: dl && !dl.error ? "Downloading…" : "Download",
+                  disabled: !!dl && !dl.error,
+                  onSelect: () => start(serverId, [b]),
+                },
+            showSeries
+              ? {
+                  label: "Go to series",
+                  onSelect: () => nav(`/series/${b.seriesId}`),
+                }
+              : null,
           ]}
         />
       )}
@@ -126,7 +218,13 @@ export function BookCard({
   );
 }
 
-export function CollectionCard({ serverId, c }: { serverId: string; c: Collection }) {
+export function CollectionCard({
+  serverId,
+  c,
+}: {
+  serverId: string;
+  c: Collection;
+}) {
   return (
     <Link className="card" to={`/collections/${c.id}`} title={c.name}>
       <div className="cover">
@@ -138,7 +236,13 @@ export function CollectionCard({ serverId, c }: { serverId: string; c: Collectio
   );
 }
 
-export function ReadListCard({ serverId, r }: { serverId: string; r: ReadList }) {
+export function ReadListCard({
+  serverId,
+  r,
+}: {
+  serverId: string;
+  r: ReadList;
+}) {
   return (
     <Link className="card" to={`/readlists/${r.id}`} title={r.name}>
       <div className="cover">
@@ -150,7 +254,15 @@ export function ReadListCard({ serverId, r }: { serverId: string; r: ReadList })
   );
 }
 
-export function Shelf({ title, children, empty }: { title: string; children: React.ReactNode; empty?: boolean }) {
+export function Shelf({
+  title,
+  children,
+  empty,
+}: {
+  title: string;
+  children: React.ReactNode;
+  empty?: boolean;
+}) {
   if (empty) return null;
   return (
     <section className="shelf">
@@ -160,7 +272,13 @@ export function Shelf({ title, children, empty }: { title: string; children: Rea
   );
 }
 
-export function Status({ loading, error }: { loading?: boolean; error?: string }) {
+export function Status({
+  loading,
+  error,
+}: {
+  loading?: boolean;
+  error?: string;
+}) {
   if (error) return <div className="status error">{error}</div>;
   if (loading) return <div className="status">Loading…</div>;
   return null;

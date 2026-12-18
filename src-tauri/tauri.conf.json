@@ -40,6 +40,9 @@
       "icons/icon.ico"
     ],
     "category": "Entertainment",
-    "shortDescription": "A comic reader for Komga"
+    "shortDescription": "A comic reader for Komga",
+    "iOS": {
+      "developmentTeam": "F6YX357RK2"
+    }
   }
 }
