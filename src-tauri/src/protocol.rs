@@ -43,7 +43,8 @@ pub async fn handle(state: &AppState, request: Request<Vec<u8>>) -> Response<Vec
     // Offline-first for downloaded books.
     let segs: Vec<&str> = rest.split('/').collect();
     match segs.as_slice() {
-        ["api", "v1", "books", book_id, "pages", n] => {
+        // A downloaded page doubles as its own thumbnail (the reader's page grid).
+        ["api", "v1", "books", book_id, "pages", n] | ["api", "v1", "books", book_id, "pages", n, "thumbnail"] => {
             if let Ok(n) = n.parse::<u32>() {
                 if let Some((p, ct)) = downloads::local_page(&state.data_dir, server_id, book_id, n) {
                     if let Some(r) = serve_file(p, ct) {

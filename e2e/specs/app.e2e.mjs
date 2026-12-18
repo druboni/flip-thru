@@ -76,6 +76,15 @@ async function openSeries(title) {
   await card.click();
   await browser.waitUntil(async () => (await text(".series-info h1")) === title, { timeoutMsg: `series page for ${title}` });
 }
+/** Page layout lives in the reader's settings panel (S). */
+async function setLayout(value) {
+  await key("s");
+  await $(".settings-panel").waitForDisplayed();
+  await $('select[title^="Page layout"]').selectByAttribute("value", value);
+  await blur();
+  await key("s");
+  await $(".settings-panel").waitForDisplayed({ reverse: true });
+}
 async function errors() {
   return browser.execute(() => window.__errs ?? []);
 }
@@ -143,8 +152,7 @@ describe("Flip Thru (Windows)", () => {
     await key("ArrowRight");
     await waitText(".page-count", "2 / 12");
 
-    await $('select[title^="Page layout"]').selectByAttribute("value", "double");
-    await blur();
+    await setLayout("double");
     // Spreads with cover alone: [1] [2,3] [4,5] [6 wide] [7,8] [9,10] [11,12]
     await key("Home");
     await waitText(".page-count", "1 / 12");
@@ -180,8 +188,7 @@ describe("Flip Thru (Windows)", () => {
       timeoutMsg: "book 1 not marked completed",
     });
 
-    await $('select[title^="Page layout"]').selectByAttribute("value", "single");
-    await blur();
+    await setLayout("single");
     await key("Escape");
     await $(".series-info h1").waitForDisplayed();
   });
@@ -209,6 +216,105 @@ describe("Flip Thru (Windows)", () => {
     await imagesLoaded(".vstage img[data-page='3'], .vstage img[data-page='4']");
     await shot("webtoon-scrolled");
     await key("Escape");
+  });
+
+  it("reader: page thumbnails, zoom and shortcuts", async () => {
+    await openSeries("Test Manga");
+    await $('.card[title="Test Manga #2"]').click();
+    await imagesLoaded(".stage img.page");
+    await waitText(".page-count", "1 / 16");
+    await key("t");
+    await waitCount(".thumbs-grid button", 16);
+    await imagesLoaded(".thumbs-grid img");
+    await shot("reader-thumbnails");
+    await (await $$(".thumbs-grid button"))[4].click();
+    await waitText(".page-count", "5 / 16");
+    await waitCount(".thumbs-grid", 0);
+
+    const zoom = () => browser.execute(() => document.querySelector(".stage img.page").style.zoom);
+    await key("+");
+    await browser.waitUntil(async () => (await zoom()) === "1.25", { timeoutMsg: "zoom in did not apply" });
+    await imagesLoaded(".stage img.page");
+    await shot("reader-zoomed");
+    await key("0");
+    await browser.waitUntil(async () => (await zoom()) === "", { timeoutMsg: "zoom did not reset" });
+
+    await key("?");
+    await $(".help-panel").waitForDisplayed();
+    await shot("reader-shortcuts");
+    await key("Escape");
+    await $(".help-panel").waitForDisplayed({ reverse: true });
+    await key("Escape");
+    await $(".series-info h1").waitForDisplayed();
+  });
+
+  it("book menu marks a book read and unread", async () => {
+    await openSeries("Test Manga");
+    const series = (await komga("/api/v1/series?search=Test%20Manga")).content.find((x) => x.name === "Test Manga");
+    const book2 = (await komga(`/api/v1/series/${series.id}/books?unpaged=true&sort=metadata.numberSort,asc`)).content[1];
+    await $('.card[title="Test Manga #2"]').click({ button: "right" });
+    await $(".menu").waitForDisplayed();
+    await shot("book-menu");
+    await $(".menu").$("button=Mark as read").click();
+    await browser.waitUntil(async () => (await komga(`/api/v1/books/${book2.id}`)).readProgress?.completed === true, {
+      timeout: 10_000,
+      timeoutMsg: "book not marked read",
+    });
+    await $('.card[title="Test Manga #2"] .cover.read').waitForExist();
+    await $('.card[title="Test Manga #2"]').click({ button: "right" });
+    await $(".menu").$("button=Mark as unread").click();
+    await browser.waitUntil(async () => (await komga(`/api/v1/books/${book2.id}`)).readProgress === null, {
+      timeout: 10_000,
+      timeoutMsg: "book not marked unread",
+    });
+  });
+
+  it("collections and read lists", async () => {
+    await home();
+    await $("a=Collections").click();
+    await $('.card[title="Test Collection"]').waitForDisplayed();
+    await imagesLoaded(".grid .cover img");
+    await $('.card[title="Test Collection"]').click();
+    await waitCount(".grid .card", 3);
+    await imagesLoaded(".grid .cover img");
+    await shot("collection");
+
+    await $("a=Read Lists").click();
+    await $('.card[title="Test Read List"]').waitForDisplayed();
+    await $('.card[title="Test Read List"]').click();
+    await waitCount(".grid .card", 4);
+    await imagesLoaded(".series-cover, .grid .cover img");
+    await shot("read-list");
+
+    // Reading from a read list continues to the next book in the list, not the series.
+    await (await $$(".grid .card"))[0].click();
+    await imagesLoaded(".stage img.page");
+    await key("End");
+    await waitText(".page-count", "12 / 12");
+    await key("ArrowRight");
+    await $(".end-panel").waitForDisplayed();
+    expect(await text(".end-panel button.primary")).toContain("Test Manga");
+    await shot("read-list-next");
+    await $(".end-panel button.primary").click();
+    await browser.waitUntil(async () => (await text(".reader-title"))?.startsWith("Test Manga"), { timeoutMsg: "did not open Test Manga" });
+    await key("Escape");
+    await browser.waitUntil(async () => (await text(".series-info h1")) === "Test Read List", { timeoutMsg: "Esc did not return to the read list" });
+  });
+
+  it("settings: light theme and cover size", async () => {
+    await home();
+    await $("a=Settings").click();
+    await $("button=Light").click();
+    await browser.waitUntil(async () => (await browser.execute(() => document.documentElement.dataset.theme)) === "light");
+    await $("button=Large").click();
+    await home();
+    await imagesLoaded(".shelf .cover img");
+    await shot("home-light-large");
+    expect(await browser.execute(() => getComputedStyle(document.documentElement).getPropertyValue("--card-w").trim())).toBe("190px");
+    await $("a=Settings").click();
+    await $("button=Dark").click();
+    await $("button=Medium").click();
+    await browser.waitUntil(async () => (await browser.execute(() => document.documentElement.dataset.theme)) === "dark");
   });
 
   it("downloads a series", async () => {

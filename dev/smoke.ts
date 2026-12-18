@@ -147,6 +147,36 @@ await check("thumbnails + page image", async () => {
   return `${a} | ${b} | ${c}`;
 });
 await check("search books", async () => `${(await k.searchBooks(S, target.metadata.title)).totalElements} hits`);
+await check("page thumbnail", async () => image(`/api/v1/books/${b1.id}/pages/2/thumbnail`));
+await check("recently added books", async () => {
+  const r = await k.latestBooks(S);
+  assert(r.content.length > 0, "empty");
+  return `${r.content.length}`;
+});
+await check("collections", async () => {
+  const cs = await k.collections(S);
+  if (TEST_SERVER) assert(cs.content.some((c) => c.name === "Test Collection"), "Test Collection missing (re-run setup.sh)");
+  const c = cs.content[0];
+  if (!c) return "none";
+  assert((await k.collection(S, c.id)).id === c.id, "id mismatch");
+  const series = await k.collectionSeries(S, c.id);
+  assert(series.content.length === c.seriesIds.length, `series ${series.content.length} != ${c.seriesIds.length}`);
+  if (TEST_SERVER) assert(series.content.map((x) => x.metadata.title).join() === "Test LTR Comic,Test Manga,Test Webtoon", "collection order");
+  return `${cs.totalElements}; ${c.name}: ${series.content.length} series | ${await image(`/api/v1/collections/${c.id}/thumbnail`)}`;
+});
+await check("read lists + next in list", async () => {
+  const rls = await k.readLists(S);
+  if (TEST_SERVER) assert(rls.content.some((r) => r.name === "Test Read List"), "Test Read List missing (re-run setup.sh)");
+  const r = rls.content[0];
+  if (!r) return "none";
+  assert((await k.readList(S, r.id)).id === r.id, "id mismatch");
+  const bs = (await k.readListBooks(S, r.id)).content;
+  assert(bs.map((b) => b.id).join() === r.bookIds.join(), "books not in list order");
+  if (bs.length > 1) assert((await k.readListNext(S, r.id, bs[0].id))?.id === bs[1].id, "next in list is wrong");
+  assert((await k.readListNext(S, r.id, bs[bs.length - 1].id)) === null, "last book has a next");
+  if (TEST_SERVER) assert(bs[1].seriesTitle === "Test Manga", "list should jump series");
+  return `${rls.totalElements}; ${r.name}: ${bs.length} books | ${await image(`/api/v1/readlists/${r.id}/thumbnail`)}`;
+});
 
 if (!READONLY) {
   await check("read progress → keep reading / on deck", async () => {
@@ -159,6 +189,14 @@ if (!READONLY) {
     const deck = await k.onDeck(S);
     if (books.length > 1) assert(deck.content.some((x) => x.id === books[1].id), "book 2 not On Deck after finishing book 1");
     return `keepReading=${keep.content.length}, onDeck=${deck.content.length}`;
+  });
+  await check("mark book read / unread", async () => {
+    const last = books[books.length - 1];
+    await k.markBookRead(S, last.id);
+    const b = await k.book(S, last.id);
+    assert(b.readProgress?.completed, `not completed: ${JSON.stringify(b.readProgress)}`);
+    await k.markBookUnread(S, last.id);
+    assert((await k.book(S, last.id)).readProgress === null, "still has progress");
   });
   await check("mark series read / unread", async () => {
     await k.markSeriesRead(S, target.id);

@@ -18,23 +18,33 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 
 - Multiple servers, each with an optional fallback URL (e.g. LAN first, public address second)
 - Credentials stored in the OS keychain (macOS Keychain / Windows Credential Manager)
-- Home shelves: Keep Reading, On Deck, recently added/updated
+- Home shelves: Keep Reading, On Deck, recently added books, recently added/updated series
 - Library browsing with search, read-status/publisher/genre filters and sorting
-- Reader: left-to-right, right-to-left (manga), vertical scroll (webtoon); single or two-page spreads
-  (wide pages stand alone, optional cover-alone); fit screen/width/height/original; page preloading
+- Series pages with credits, tags, release year, clickable genres/publisher, unread-only filter and sort order
+- Collections and read lists; reading from a read list continues to the next book in the list
+- Right-click (or the ⋯ button) on any book or series: mark read/unread, download or remove, read from the beginning
+- Reader: left-to-right, right-to-left (manga), vertical scroll (webtoon, adjustable width);
+  single or two-page spreads (wide pages stand alone, optional cover-alone); fit screen/width/height/original;
+  zoom with drag-to-pan; page thumbnail grid; black/gray/white background; page preloading
 - Read progress synced to Komga; queued and retried when offline
-- Offline downloads: read downloaded books with no connection
+- Offline downloads: read downloaded books with no connection; delete finished books in one click
+- Light, dark or system theme; adjustable cover size; window size and position remembered
 
-## Keyboard (reader)
+## Keyboard
 
 | Key | Action |
 | --- | --- |
 | ← / → | Previous/next page (swapped in manga mode) |
-| Space / Shift+Space, PgDn / PgUp | Next / previous |
+| Space / Shift+Space, PgDn / PgUp | Next / previous; scrolls tall or zoomed pages first |
 | Home / End | First / last page |
+| T | Page thumbnails |
+| S | Reader settings (mode, layout, fit, zoom, background) |
 | D | Toggle single/two-page |
+| + / − / 0 | Zoom in / out / reset (also Ctrl/⌘ + scroll, pinch, or double-click) |
 | F | Fullscreen |
-| Esc | Leave fullscreen, then back to series |
+| ? | Shortcut list |
+| Esc | Close panel, leave fullscreen, then back to series |
+| Ctrl/⌘+F or / | Search (library view) |
 
 Click the left/right third of the page to turn pages; click the middle to show/hide the toolbars.
 

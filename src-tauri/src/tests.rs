@@ -162,6 +162,8 @@ async fn download_then_read_offline() {
     assert!(r.body().starts_with(b"\x89PNG"));
     let r = protocol::handle(&st, img_request("d", &format!("/api/v1/books/{book}/thumbnail"))).await;
     assert_eq!(r.status(), 200);
+    let r = protocol::handle(&st, img_request("d", &format!("/api/v1/books/{book}/pages/6/thumbnail"))).await;
+    assert_eq!(r.status(), 200, "page thumbnails fall back to the downloaded page");
     // A page that wasn't downloaded fails cleanly.
     let r = protocol::handle(&st, img_request("d", &format!("/api/v1/books/{book}/pages/99"))).await;
     assert_eq!(r.status(), 502);

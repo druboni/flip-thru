@@ -1,12 +1,15 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { bookLabel, getDownload, komga, pageUrl, saveProgress } from "../lib/api";
+import { bookLabel, getDownload, komga, pageThumb, pageUrl, saveProgress } from "../lib/api";
+import { type ReaderBg, useSettings } from "../lib/settings";
 import type { Book, BookPage, Series } from "../lib/types";
+import { ShortcutList } from "./Settings";
 
 type Mode = "ltr" | "rtl" | "vertical";
 type Layout = "single" | "double";
 type Fit = "screen" | "width" | "height" | "original";
+type Panel = "settings" | "thumbs" | "help" | null;
 
 interface Loaded {
   book: Book;
@@ -14,6 +17,10 @@ interface Loaded {
   series: Series | null;
   offline: boolean;
 }
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 5;
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
 
 // ---------- preferences ----------
 
@@ -82,6 +89,8 @@ export default function ReaderRoute() {
 function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const nav = useNavigate();
   const [params] = useSearchParams();
+  const readList = params.get("readlist");
+  const { settings, update } = useSettings();
   const [data, setData] = useState<Loaded>();
   const [error, setError] = useState<string>();
 
@@ -92,8 +101,12 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const [index, setIndex] = useState(0);
   const [startPage, setStartPage] = useState(1);
   const [ui, setUi] = useState(true);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [zoom, setZoomState] = useState(1);
   const [end, setEnd] = useState<{ next: Book | null } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const vstageRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(1);
 
   useEffect(() => {
     loadBook(serverId, bookId).then(
@@ -119,9 +132,10 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   useEffect(() => localStorage.setItem("reader.coverAlone", String(coverAlone)), [coverAlone]);
 
   const pages = data?.pages ?? [];
+  const vertical = mode === "vertical";
   const spreads = useMemo(
-    () => buildSpreads(pages, mode === "vertical" ? "single" : layout, coverAlone),
-    [pages, mode, layout, coverAlone],
+    () => buildSpreads(pages, vertical ? "single" : layout, coverAlone),
+    [pages, vertical, layout, coverAlone],
   );
   const total = pages.length;
   const current = spreads[index] ?? [1];
@@ -164,19 +178,24 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   }, [data, currentPage, total, flushSave]);
   useEffect(() => flushSave, [flushSave]);
 
-  // Preload the next few spreads.
+  // Preload the next few spreads; start each page at its top (top-right in manga mode).
   useEffect(() => {
-    if (mode === "vertical") return;
+    if (vertical) return;
     for (const sp of spreads.slice(index + 1, index + 4)) {
       for (const n of sp) new Image().src = pageUrl(serverId, bookId, n);
     }
-    stageRef.current?.scrollTo({ top: 0, left: 0 });
-  }, [index, spreads, mode, serverId, bookId]);
+    const el = stageRef.current;
+    el?.scrollTo({ top: 0, left: mode === "rtl" ? el.scrollWidth : 0 });
+  }, [index, spreads, vertical, mode, serverId, bookId]);
+
+  // ---------- navigation ----------
 
   const showEnd = useCallback(async () => {
-    const next = data?.offline ? null : await komga.nextBook(serverId, bookId);
+    let next: Book | null = null;
+    if (!data?.offline)
+      next = readList ? await komga.readListNext(serverId, readList, bookId) : await komga.nextBook(serverId, bookId);
     setEnd({ next });
-  }, [data, serverId, bookId]);
+  }, [data, readList, serverId, bookId]);
 
   const next = useCallback(() => {
     if (index < spreads.length - 1) setIndex(index + 1);
@@ -189,21 +208,117 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const goLeft = mode === "rtl" ? next : prev;
   const goRight = mode === "rtl" ? prev : next;
 
+  const goToPage = useCallback(
+    (n: number) => {
+      setEnd(null);
+      if (vertical) {
+        vstageRef.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: "start" });
+      } else {
+        const i = spreads.findIndex((sp) => sp.includes(n));
+        if (i >= 0) setIndex(i);
+      }
+    },
+    [vertical, spreads],
+  );
+
+  /** Space / Page Down: scroll a tall or zoomed page first, then turn. */
+  const scrollOrTurn = useCallback(
+    (dir: 1 | -1) => {
+      const el = vertical ? vstageRef.current : stageRef.current;
+      if (vertical) {
+        el?.scrollBy({ top: dir * el.clientHeight * 0.9, behavior: "smooth" });
+        return;
+      }
+      if (settings.smartScroll && el) {
+        const room = dir > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+        if (room > 2) {
+          el.scrollBy({ top: dir * el.clientHeight * 0.9, behavior: "smooth" });
+          return;
+        }
+      }
+      if (dir > 0) next();
+      else prev();
+    },
+    [vertical, settings.smartScroll, next, prev],
+  );
+
+  const readHref = (b: Book) => `/read/${serverId}/${b.id}${readList ? `?readlist=${readList}` : ""}`;
+
   const exit = useCallback(() => {
-    if (data) nav(`/series/${data.book.seriesId}`);
+    if (readList) nav(`/readlists/${readList}`);
+    else if (data) nav(`/series/${data.book.seriesId}`);
     else nav(-1);
-  }, [data, nav]);
+  }, [data, readList, nav]);
 
   const toggleFullscreen = useCallback(async () => {
     const w = getCurrentWindow();
     await w.setFullscreen(!(await w.isFullscreen()));
   }, []);
 
-  // Keyboard.
+  const togglePanel = useCallback((p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p)), []);
+
+  // ---------- zoom ----------
+
+  /** Zoom keeping the point (cx, cy) — default the centre — fixed on screen. */
+  const setZoom = useCallback((z: number, cx?: number, cy?: number) => {
+    const el = stageRef.current;
+    const old = zoomRef.current;
+    const nz = clampZoom(z);
+    if (nz === old) return;
+    zoomRef.current = nz;
+    setZoomState(nz);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const px = (cx ?? r.left + r.width / 2) - r.left;
+    const py = (cy ?? r.top + r.height / 2) - r.top;
+    const ratio = nz / old;
+    const left = (el.scrollLeft + px) * ratio - px;
+    const top = (el.scrollTop + py) * ratio - py;
+    requestAnimationFrame(() => el.scrollTo({ left, top }));
+  }, []);
+  const zoomBy = useCallback((f: number) => setZoom(zoomRef.current * f), [setZoom]);
+
+  // Ctrl/⌘ + wheel (and trackpad pinch, which arrives as ctrl+wheel) zooms.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || vertical) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom(zoomRef.current * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [vertical, setZoom, data]);
+
+  // Drag to pan a page bigger than the window.
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const onMouseDown = (e: React.MouseEvent) => {
+    const el = stageRef.current;
+    if (e.button !== 0 || !el) return;
+    if (el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) return;
+    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+  };
+  useEffect(() => {
+    const move = (e: MouseEvent) => {
+      const d = drag.current;
+      const el = stageRef.current;
+      if (!d || !el || !(e.buttons & 1)) return;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
+      if (d.moved) el.scrollTo({ left: d.left - dx, top: d.top - dy });
+    };
+    window.addEventListener("mousemove", move);
+    return () => window.removeEventListener("mousemove", move);
+  }, []);
+
+  // ---------- keyboard ----------
+
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      const vertical = mode === "vertical";
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       switch (e.key) {
         case "ArrowLeft":
           if (!vertical) goLeft();
@@ -211,21 +326,24 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
         case "ArrowRight":
           if (!vertical) goRight();
           break;
+        case "ArrowDown":
+          if (vertical) vstageRef.current?.scrollBy({ top: 120 });
+          break;
+        case "ArrowUp":
+          if (vertical) vstageRef.current?.scrollBy({ top: -120 });
+          break;
         case " ":
         case "PageDown":
-          if (!vertical) {
-            e.preventDefault();
-            e.shiftKey ? prev() : next();
-          }
+          e.preventDefault();
+          scrollOrTurn(e.shiftKey ? -1 : 1);
           break;
         case "PageUp":
-          if (!vertical) {
-            e.preventDefault();
-            prev();
-          }
+          e.preventDefault();
+          scrollOrTurn(-1);
           break;
         case "Home":
-          if (!vertical) setIndex(0);
+          if (vertical) vstageRef.current?.scrollTo({ top: 0 });
+          else setIndex(0);
           break;
         case "End":
           if (!vertical) setIndex(spreads.length - 1);
@@ -236,7 +354,33 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
         case "d":
           setLayout((l) => (l === "single" ? "double" : "single"));
           break;
+        case "t":
+          togglePanel("thumbs");
+          break;
+        case "s":
+          togglePanel("settings");
+          break;
+        case "?":
+          togglePanel("help");
+          break;
+        case "+":
+        case "=":
+          if (vertical) update({ webtoonWidth: Math.min(100, settings.webtoonWidth + 5) });
+          else zoomBy(1.25);
+          break;
+        case "-":
+        case "_":
+          if (vertical) update({ webtoonWidth: Math.max(25, settings.webtoonWidth - 5) });
+          else zoomBy(0.8);
+          break;
+        case "0":
+          setZoom(1);
+          break;
         case "Escape": {
+          if (panel) {
+            setPanel(null);
+            break;
+          }
           const w = getCurrentWindow();
           if (await w.isFullscreen()) await w.setFullscreen(false);
           else exit();
@@ -246,25 +390,55 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, goLeft, goRight, next, prev, spreads.length, toggleFullscreen, exit]);
+  }, [
+    vertical,
+    goLeft,
+    goRight,
+    scrollOrTurn,
+    spreads.length,
+    toggleFullscreen,
+    togglePanel,
+    zoomBy,
+    setZoom,
+    update,
+    settings.webtoonWidth,
+    panel,
+    exit,
+  ]);
 
-  // Auto-hide the toolbars after inactivity.
+  // Auto-hide the toolbars after inactivity (not while a panel is open).
   useEffect(() => {
-    if (!ui) return;
+    if (!ui || panel) return;
     const t = setTimeout(() => setUi(false), 3000);
     return () => clearTimeout(t);
-  }, [ui, index]);
+  }, [ui, index, panel]);
   const onMouseMove = (e: React.MouseEvent) => {
     if (e.clientY < 70 || e.clientY > window.innerHeight - 90) setUi(true);
   };
 
   const onStageClick = (e: React.MouseEvent) => {
-    if (mode === "vertical") return setUi((u) => !u);
+    if (drag.current?.moved) {
+      drag.current = null;
+      return;
+    }
+    drag.current = null;
+    if (panel) return setPanel(null);
+    if (vertical) return setUi((u) => !u);
     const x = e.clientX / window.innerWidth;
     if (x < 0.3) goLeft();
     else if (x > 0.7) goRight();
     else setUi((u) => !u);
   };
+  const onStageDoubleClick = (e: React.MouseEvent) => {
+    const x = e.clientX / window.innerWidth;
+    if (vertical || x < 0.3 || x > 0.7) return;
+    setZoom(zoomRef.current > 1 ? 1 : 2, e.clientX, e.clientY);
+  };
+
+  // Bring the current page into view when the thumbnail grid opens.
+  useEffect(() => {
+    if (panel === "thumbs") document.querySelector(".thumbs-grid .on")?.scrollIntoView({ block: "center" });
+  }, [panel]);
 
   if (error)
     return (
@@ -289,66 +463,184 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
 
   const title = `${data.book.seriesTitle} — ${bookLabel(data.book)}`;
   const pageLabel = current.length > 1 ? `${current[0]}–${current[1]}` : `${current[0]}`;
+  const barsHidden = !ui && !panel;
+  const thumbSrc = (n: number) => (data.offline ? pageUrl(serverId, bookId, n) : pageThumb(serverId, bookId, n));
 
   return (
-    <div className="reader" onMouseMove={onMouseMove}>
-      <header className={`reader-bar top ${ui ? "" : "hidden"}`}>
+    <div className={`reader bg-${settings.readerBg}`} onMouseMove={onMouseMove}>
+      <header className={`reader-bar top ${barsHidden ? "hidden" : ""}`}>
         <button onClick={exit}>‹ Back</button>
         <div className="reader-title" title={title}>
           {title}
           {data.offline && <span className="offline-tag inline">Offline</span>}
         </div>
-        <select value={mode} onChange={(e) => setMode(e.target.value as Mode)} title="Reading mode">
-          <option value="ltr">Left to right</option>
-          <option value="rtl">Right to left (manga)</option>
-          <option value="vertical">Vertical scroll (webtoon)</option>
-        </select>
-        {mode !== "vertical" && (
-          <select value={layout} onChange={(e) => setLayout(e.target.value as Layout)} title="Page layout (D)">
-            <option value="single">Single page</option>
-            <option value="double">Two pages</option>
-          </select>
+        {!vertical && zoom !== 1 && (
+          <button onClick={() => setZoom(1)} title="Reset zoom (0)">
+            {Math.round(zoom * 100)}%
+          </button>
         )}
-        {mode !== "vertical" && layout === "double" && (
-          <label className="check">
-            <input type="checkbox" checked={coverAlone} onChange={(e) => setCoverAlone(e.target.checked)} /> Cover alone
-          </label>
-        )}
-        <select value={fit} onChange={(e) => setFit(e.target.value as Fit)} title="Fit">
-          <option value="screen">Fit screen</option>
-          <option value="width">Fit width</option>
-          {mode !== "vertical" && <option value="height">Fit height</option>}
-          <option value="original">Original size</option>
-        </select>
+        <button className={panel === "thumbs" ? "on" : ""} onClick={() => togglePanel("thumbs")} title="Page thumbnails (T)">
+          ▦ Pages
+        </button>
+        <button className={panel === "settings" ? "on" : ""} onClick={() => togglePanel("settings")} title="Reader settings (S)">
+          ⚙ View
+        </button>
+        <button className={panel === "help" ? "on" : ""} onClick={() => togglePanel("help")} title="Keyboard shortcuts (?)">
+          ?
+        </button>
         <button onClick={toggleFullscreen} title="Fullscreen (F)">
           ⛶
         </button>
       </header>
 
-      {mode === "vertical" ? (
+      {/* Always rendered (hidden when closed) so its controls keep their state. */}
+      <div className="reader-panel settings-panel" hidden={panel !== "settings"} onClick={(e) => e.stopPropagation()}>
+        <label>
+          Reading mode
+          <select value={mode} onChange={(e) => setMode(e.target.value as Mode)} title="Reading mode">
+            <option value="ltr">Left to right</option>
+            <option value="rtl">Right to left (manga)</option>
+            <option value="vertical">Vertical scroll (webtoon)</option>
+          </select>
+        </label>
+        {!vertical && (
+          <label>
+            Pages
+            <select value={layout} onChange={(e) => setLayout(e.target.value as Layout)} title="Page layout (D)">
+              <option value="single">Single page</option>
+              <option value="double">Two pages</option>
+            </select>
+          </label>
+        )}
+        {!vertical && layout === "double" && (
+          <label className="check">
+            <input type="checkbox" checked={coverAlone} onChange={(e) => setCoverAlone(e.target.checked)} /> Show cover alone
+          </label>
+        )}
+        {!vertical && (
+          <label>
+            Fit
+            <select value={fit} onChange={(e) => setFit(e.target.value as Fit)} title="Fit">
+              <option value="screen">Fit screen</option>
+              <option value="width">Fit width</option>
+              <option value="height">Fit height</option>
+              <option value="original">Original size</option>
+            </select>
+          </label>
+        )}
+        {!vertical && (
+          <label>
+            Zoom
+            <span className="zoom-row">
+              <button onClick={() => zoomBy(0.8)} title="Zoom out (−)">
+                −
+              </button>
+              <span className="zoom-value">{Math.round(zoom * 100)}%</span>
+              <button onClick={() => zoomBy(1.25)} title="Zoom in (+)">
+                +
+              </button>
+              <button onClick={() => setZoom(1)} title="Reset (0)">
+                Reset
+              </button>
+            </span>
+          </label>
+        )}
+        {vertical && (
+          <label>
+            Page width
+            <span className="zoom-row">
+              <input
+                type="range"
+                min={25}
+                max={100}
+                step={5}
+                value={settings.webtoonWidth}
+                onChange={(e) => update({ webtoonWidth: Number(e.target.value) })}
+                title="Page width"
+              />
+              <span className="zoom-value">{settings.webtoonWidth}%</span>
+            </span>
+          </label>
+        )}
+        <label>
+          Background
+          <span className="segmented small">
+            {(["black", "gray", "white"] as ReaderBg[]).map((bg) => (
+              <button key={bg} className={settings.readerBg === bg ? "on" : ""} onClick={() => update({ readerBg: bg })}>
+                {bg.charAt(0).toUpperCase() + bg.slice(1)}
+              </button>
+            ))}
+          </span>
+        </label>
+      </div>
+
+      {panel === "help" && (
+        <div className="reader-panel help-panel" onClick={(e) => e.stopPropagation()}>
+          <h2>Keyboard shortcuts</h2>
+          <ShortcutList />
+          <p className="hint">Click the left or right third of the page to turn it; click the middle to show the toolbars.</p>
+        </div>
+      )}
+
+      {panel === "thumbs" && (
+        <div className="thumbs-panel" onClick={() => setPanel(null)}>
+          <div className="thumbs-grid" dir={mode === "rtl" ? "rtl" : "ltr"} onClick={(e) => e.stopPropagation()}>
+            {pages.map((p) => (
+              <button
+                key={p.number}
+                className={current.includes(p.number) ? "on" : ""}
+                onClick={() => {
+                  setPanel(null);
+                  goToPage(p.number);
+                }}
+                title={`Page ${p.number}`}
+              >
+                <img loading="lazy" src={thumbSrc(p.number)} alt="" draggable={false} />
+                <span>{p.number}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {vertical ? (
         <VerticalStage
+          scrollRef={vstageRef}
           serverId={serverId}
           bookId={bookId}
           pages={pages}
-          fit={fit}
+          width={settings.webtoonWidth}
           startPage={startPage}
           onPage={(n) => setIndex(n - 1)}
           onEnd={showEnd}
           onClick={onStageClick}
         />
       ) : (
-        <div ref={stageRef} className={`stage fit-${fit} ${mode === "rtl" ? "rtl" : ""}`} onClick={onStageClick}>
+        <div
+          ref={stageRef}
+          className={`stage fit-${fit} ${mode === "rtl" ? "rtl" : ""} ${zoom > 1 ? "zoomed" : ""}`}
+          onClick={onStageClick}
+          onDoubleClick={onStageDoubleClick}
+          onMouseDown={onMouseDown}
+        >
           {current.map((n) => (
-            <img key={n} className={`page n${current.length}`} src={pageUrl(serverId, bookId, n)} alt={`Page ${n}`} draggable={false} />
+            <img
+              key={n}
+              className={`page n${current.length}`}
+              src={pageUrl(serverId, bookId, n)}
+              alt={`Page ${n}`}
+              draggable={false}
+              style={zoom !== 1 ? { zoom } : undefined}
+            />
           ))}
         </div>
       )}
 
-      <footer className={`reader-bar bottom ${ui ? "" : "hidden"}`}>
+      <footer className={`reader-bar bottom ${barsHidden ? "hidden" : ""}`}>
         <span className="page-count">
           {pageLabel} / {total}
         </span>
-        {mode !== "vertical" && (
+        {!vertical && (
           <input
             type="range"
             min={0}
@@ -364,15 +656,22 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
         <div className="end-panel" onClick={(e) => e.stopPropagation()}>
           <h2>Finished {bookLabel(data.book)}</h2>
           {end.next ? (
-            <button className="primary" onClick={() => nav(`/read/${serverId}/${end.next!.id}`, { replace: true })}>
-              Next: {bookLabel(end.next)}
+            <button className="primary" onClick={() => nav(readHref(end.next!), { replace: true })}>
+              Next{readList ? " in read list" : ""}: {readList ? `${end.next.seriesTitle} ` : ""}
+              {bookLabel(end.next)}
             </button>
           ) : (
-            <p className="card-sub">{data.offline ? "Offline: next book unavailable." : "This is the last book in the series."}</p>
+            <p className="card-sub">
+              {data.offline
+                ? "Offline: next book unavailable."
+                : readList
+                  ? "This is the last book in the read list."
+                  : "This is the last book in the series."}
+            </p>
           )}
           <div className="row-actions">
             <button onClick={() => setEnd(null)}>Stay here</button>
-            <button onClick={exit}>Back to series</button>
+            <button onClick={exit}>{readList ? "Back to read list" : "Back to series"}</button>
           </div>
         </div>
       )}
@@ -381,17 +680,17 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
 }
 
 function VerticalStage(props: {
+  scrollRef: React.RefObject<HTMLDivElement | null>;
   serverId: string;
   bookId: string;
   pages: BookPage[];
-  fit: Fit;
+  width: number;
   startPage: number;
   onPage: (n: number) => void;
   onEnd: () => void;
   onClick: (e: React.MouseEvent) => void;
 }) {
-  const { serverId, bookId, pages, fit, startPage, onPage, onEnd, onClick } = props;
-  const ref = useRef<HTMLDivElement>(null);
+  const { scrollRef: ref, serverId, bookId, pages, width, startPage, onPage, onEnd, onClick } = props;
   const onPageRef = useRef(onPage);
   onPageRef.current = onPage;
 
@@ -399,7 +698,7 @@ function VerticalStage(props: {
   useEffect(() => {
     const el = ref.current?.querySelector<HTMLElement>(`[data-page="${startPage}"]`);
     el?.scrollIntoView({ block: "start" });
-  }, [startPage]);
+  }, [startPage, ref]);
 
   // Current page = the one crossing the middle of the viewport.
   useEffect(() => {
@@ -413,10 +712,10 @@ function VerticalStage(props: {
     );
     root.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [pages]);
+  }, [pages, ref]);
 
   return (
-    <div ref={ref} className={`vstage fit-${fit}`} onClick={onClick}>
+    <div ref={ref} className="vstage" style={{ "--webtoon-w": `${width}%` } as React.CSSProperties} onClick={onClick}>
       {pages.map((p) => (
         <img
           key={p.number}

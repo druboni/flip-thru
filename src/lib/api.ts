@@ -35,6 +35,10 @@ export const seriesThumb = (serverId: string, id: string) => imageUrl(serverId, 
 export const bookThumb = (serverId: string, id: string) => imageUrl(serverId, `/api/v1/books/${id}/thumbnail`);
 export const pageUrl = (serverId: string, bookId: string, n: number) =>
   imageUrl(serverId, `/api/v1/books/${bookId}/pages/${n}`);
+export const pageThumb = (serverId: string, bookId: string, n: number) =>
+  imageUrl(serverId, `/api/v1/books/${bookId}/pages/${n}/thumbnail`);
+export const collectionThumb = (serverId: string, id: string) => imageUrl(serverId, `/api/v1/collections/${id}/thumbnail`);
+export const readListThumb = (serverId: string, id: string) => imageUrl(serverId, `/api/v1/readlists/${id}/thumbnail`);
 
 // ---------- Komga endpoints (definitions live in komga.ts) ----------
 

@@ -1,6 +1,6 @@
 // Komga REST endpoints used by the app. Kept free of Tauri imports so the
 // dev smoke test (dev/smoke.ts) can exercise the exact same paths over fetch.
-import type { Book, BookPage, Library, Paged, ReadStatus, Series } from "./types";
+import type { Book, BookPage, Collection, Library, Paged, ReadList, ReadStatus, Series } from "./types";
 
 export type Call = <T>(serverId: string, path: string, method?: string, body?: unknown) => Promise<T>;
 
@@ -70,6 +70,20 @@ export function makeKomga(api: Call) {
   nextBook: (s: string, id: string) => api<Book>(s, `/api/v1/books/${id}/next`).catch(() => null),
   prevBook: (s: string, id: string) => api<Book>(s, `/api/v1/books/${id}/previous`).catch(() => null),
   markBookUnread: (s: string, id: string) => api<void>(s, `/api/v1/books/${id}/read-progress`, "DELETE"),
+  markBookRead: (s: string, id: string) => api<void>(s, `/api/v1/books/${id}/read-progress`, "PATCH", { completed: true }),
+  latestBooks: (s: string, libraryId?: string) =>
+    api<Paged<Book>>(s, "/api/v1/books/latest" + qs({ library_id: libraryId, size: 20 })),
+
+  collections: (s: string) => api<Paged<Collection>>(s, "/api/v1/collections" + qs({ unpaged: true })),
+  collection: (s: string, id: string) => api<Collection>(s, `/api/v1/collections/${id}`),
+  collectionSeries: (s: string, id: string) =>
+    api<Paged<Series>>(s, `/api/v1/collections/${id}/series` + qs({ unpaged: true })),
+
+  readLists: (s: string) => api<Paged<ReadList>>(s, "/api/v1/readlists" + qs({ unpaged: true })),
+  readList: (s: string, id: string) => api<ReadList>(s, `/api/v1/readlists/${id}`),
+  readListBooks: (s: string, id: string) => api<Paged<Book>>(s, `/api/v1/readlists/${id}/books` + qs({ unpaged: true })),
+  readListNext: (s: string, id: string, bookId: string) =>
+    api<Book>(s, `/api/v1/readlists/${id}/books/${bookId}/next`).catch(() => null),
 
   genres: (s: string, libraryId?: string) => api<string[]>(s, "/api/v1/genres" + qs({ library_id: libraryId })),
   publishers: (s: string, libraryId?: string) => api<string[]>(s, "/api/v1/publishers" + qs({ library_id: libraryId })),

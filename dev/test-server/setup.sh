@@ -40,6 +40,19 @@ curl -sf "${AUTH[@]}" -X PATCH "$URL/api/v1/series/$(series_id 'Test Webtoon')/m
 curl -sf "${AUTH[@]}" -X PATCH "$URL/api/v1/series/$(series_id 'Test Manga')/metadata" -H 'Content-Type: application/json' -d '{"readingDirection":"RIGHT_TO_LEFT"}'
 echo "Set reading directions"
 
+# A collection (3 series) and a read list that alternates between two series.
+if [ "$(curl -sf "${AUTH[@]}" "$URL/api/v1/collections" | "$PY" -c 'import sys,json;print(json.load(sys.stdin)["totalElements"])')" = "0" ]; then
+  LTR=$(series_id 'Test LTR Comic'); MANGA=$(series_id 'Test Manga'); WEB=$(series_id 'Test Webtoon')
+  curl -sf "${AUTH[@]}" -X POST "$URL/api/v1/collections" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"Test Collection\",\"ordered\":true,\"seriesIds\":[\"$LTR\",\"$MANGA\",\"$WEB\"]}" >/dev/null
+  books() { curl -sf "${AUTH[@]}" "$URL/api/v1/series/$1/books?unpaged=true&sort=metadata.numberSort,asc" | "$PY" -c 'import sys,json;print(" ".join(b["id"] for b in json.load(sys.stdin)["content"]))'; }
+  read -r L1 L2 L3 <<<"$(books "$LTR")"
+  read -r M1 M2 <<<"$(books "$MANGA")"
+  curl -sf "${AUTH[@]}" -X POST "$URL/api/v1/readlists" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"Test Read List\",\"summary\":\"Crossover reading order\",\"ordered\":true,\"bookIds\":[\"$L1\",\"$M1\",\"$L2\",\"$M2\"]}" >/dev/null
+  echo "Created collection and read list"
+fi
+
 if [ ! -f data/apikey.txt ]; then
   curl -sf "${AUTH[@]}" -X POST "$URL/api/v2/users/me/api-keys" -H 'Content-Type: application/json' -d '{"comment":"flip-thru test"}' \
     | "$PY" -c 'import sys,json;print(json.load(sys.stdin)["key"])' > data/apikey.txt

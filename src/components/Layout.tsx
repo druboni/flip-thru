@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { komga } from "../lib/api";
 import { useAsync, useDownloads, useServer, useServers } from "../lib/store";
@@ -11,6 +11,21 @@ export default function Layout() {
   const [q, setQ] = useState("");
   const libs = useAsync(() => komga.libraries(server.id), [server.id]);
   const activeCount = Object.values(active).filter((p) => !p.error).length;
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // Ctrl/⌘+F or "/" focuses search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (((e.metaKey || e.ctrlKey) && e.key === "f") || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const search = (e: FormEvent) => {
     e.preventDefault();
@@ -41,7 +56,7 @@ export default function Layout() {
         )}
 
         <form onSubmit={search}>
-          <input className="search" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input ref={searchRef} className="search" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
         </form>
 
         <nav>
@@ -56,11 +71,15 @@ export default function Layout() {
             </NavLink>
           ))}
           {libs.error && <div className="nav-error">Offline: {libs.error}</div>}
+          <div className="nav-heading">Lists</div>
+          <NavLink to="/collections">Collections</NavLink>
+          <NavLink to="/readlists">Read Lists</NavLink>
           <div className="nav-heading">This computer</div>
           <NavLink to="/downloads">
             Downloads {activeCount > 0 && <span className="badge">{activeCount}</span>}
           </NavLink>
           <NavLink to="/servers">Servers</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
         </nav>
       </aside>
       <main className="content">

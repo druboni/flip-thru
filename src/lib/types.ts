@@ -52,11 +52,13 @@ export interface Series {
     genres: string[];
     tags: string[];
     language: string;
+    ageRating?: number | null;
   };
   booksMetadata: {
     summary: string;
     releaseDate?: string | null;
     authors: { name: string; role: string }[];
+    tags?: string[];
   };
 }
 
@@ -82,6 +84,7 @@ export interface Book {
     numberSort: number;
     summary: string;
     releaseDate?: string | null;
+    authors?: { name: string; role: string }[];
   };
   readProgress: ReadProgress | null;
 }
@@ -102,4 +105,21 @@ export interface DownloadManifest {
   thumbnail: string | null;
   sizeBytes: number;
   downloadedAt: number;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  ordered: boolean;
+  seriesIds: string[];
+  filtered: boolean;
+}
+
+export interface ReadList {
+  id: string;
+  name: string;
+  summary: string;
+  ordered: boolean;
+  bookIds: string[];
+  filtered: boolean;
 }
