@@ -1,0 +1,78 @@
+name: e2e
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - uses: actions/cache@v4
+        with:
+          path: dev/test-server/komga-*.jar
+          key: komga-jar-1.30.3
+
+      - name: Install tauri-driver and matching msedgedriver
+        run: |
+          command -v tauri-driver || cargo install tauri-driver --locked
+          command -v msedgedriver-tool || cargo install --git https://github.com/chippers/msedgedriver-tool
+          mkdir -p "$RUNNER_TEMP/edgedriver" && cd "$RUNNER_TEMP/edgedriver" && msedgedriver-tool
+          echo "MSEDGEDRIVER=$(cygpath -w "$RUNNER_TEMP/edgedriver/msedgedriver.exe")" >> "$GITHUB_ENV"
+
+      - name: Build app (debug, no installer)
+        run: |
+          npm ci
+          npm run tauri build -- --debug --no-bundle
+
+      - name: Start test Komga
+        run: |
+          nohup dev/test-server/start.sh > dev/test-server/server.log 2>&1 &
+          timeout 600 dev/test-server/setup.sh
+
+      - name: Endpoint smoke test
+        run: node dev/smoke.ts
+
+      - name: Rust integration tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: UI tests
+        working-directory: e2e
+        run: |
+          npm ci
+          npm test
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-windows
+          path: |
+            e2e/screenshots/
+            dev/test-server/server.log
+          if-no-files-found: ignore

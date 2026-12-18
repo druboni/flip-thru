@@ -1,0 +1,237 @@
+// Walks through the app against the generated test library
+// (dev/test-server/make_comics.py). Pages render "<book>-<page>", and the
+// reader's page counter is read with execute() because the toolbars
+// auto-hide (WebDriver reports hidden text as empty).
+import fs from "node:fs";
+import path from "node:path";
+import { execSync } from "node:child_process";
+
+const KOMGA = "http://localhost:25601";
+const AUTH = "Basic " + Buffer.from("admin@test.local:testpass123").toString("base64");
+const SHOTS = path.resolve("screenshots");
+fs.mkdirSync(SHOTS, { recursive: true });
+
+let n = 0;
+const shot = (name) => browser.saveScreenshot(path.join(SHOTS, `${String(++n).padStart(2, "0")}-${name}.png`));
+const text = (sel) => browser.execute((s) => document.querySelector(s)?.textContent?.trim() ?? null, sel);
+const count = (sel) => browser.execute((s) => document.querySelectorAll(s).length, sel);
+const blur = () => browser.execute(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+const go = (hash) => browser.execute((h) => (location.hash = h), hash);
+const key = async (k, times = 1) => {
+  for (let i = 0; i < times; i++) {
+    await browser.keys(k);
+    await browser.pause(150);
+  }
+};
+async function waitText(sel, expected, timeout = 15_000) {
+  await browser.waitUntil(async () => (await text(sel)) === expected, {
+    timeout,
+    timeoutMsg: `${sel}: expected "${expected}", got "${await text(sel)}"`,
+  });
+}
+async function waitCount(sel, expected, timeout = 20_000) {
+  await browser.waitUntil(async () => (await count(sel)) === expected, {
+    timeout,
+    timeoutMsg: `${sel}: expected ${expected} elements, got ${await count(sel)}`,
+  });
+}
+/** Every <img> matching sel finished loading with real pixels. */
+async function imagesLoaded(sel, timeout = 20_000) {
+  await browser.waitUntil(
+    () => browser.execute((s) => {
+      const imgs = [...document.querySelectorAll(s)];
+      return imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+    }, sel),
+    {
+      timeout,
+      timeoutMsg: `images not loaded: ${JSON.stringify(
+        await browser.execute((s) => [...document.querySelectorAll(s)].filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.src), sel),
+      )}`,
+    },
+  );
+}
+async function komga(p) {
+  const r = await fetch(KOMGA + p, { headers: { Authorization: AUTH } });
+  if (!r.ok) throw new Error(`${p} → ${r.status}`);
+  return r.json();
+}
+async function openSeries(title) {
+  await $(".search").setValue(title);
+  await browser.keys("Enter");
+  const card = await $(`.card[title="${title}"]`);
+  await card.waitForDisplayed();
+  await card.click();
+  await browser.waitUntil(async () => (await text(".series-info h1")) === title, { timeoutMsg: `series page for ${title}` });
+}
+async function errors() {
+  return browser.execute(() => window.__errs ?? []);
+}
+
+describe("Komga Desktop (Windows)", () => {
+  before(async () => {
+    await browser.execute(() => {
+      window.__errs = [];
+      addEventListener("error", (e) => window.__errs.push(`error: ${e.message}`));
+      addEventListener("unhandledrejection", (e) => window.__errs.push(`rejection: ${e.reason}`));
+      const orig = console.error;
+      console.error = (...a) => {
+        window.__errs.push(`console.error: ${a.join(" ")}`);
+        orig(...a);
+      };
+    });
+  });
+
+  afterEach(async function () {
+    if (this.currentTest?.state === "failed") await shot(`FAILED-${this.currentTest.title.replace(/\W+/g, "_")}`);
+  });
+
+  it("connects to the test server from the welcome screen", async () => {
+    await $("h1=Komga Desktop").waitForDisplayed({ timeout: 60_000 });
+    await shot("welcome");
+    const inputs = await $$(".server-form input");
+    await inputs[0].setValue("Test Komga");
+    await inputs[1].setValue(KOMGA);
+    await inputs[3].setValue("admin@test.local");
+    await inputs[4].setValue("testpass123");
+    await $("button=Connect").click();
+    await $(".brand").waitForDisplayed({ timeout: 30_000 });
+    await $("a=Test Comics").waitForDisplayed();
+    await $("h2=Recently Added Series").waitForDisplayed();
+    await imagesLoaded(".shelf .cover img");
+    await shot("home");
+  });
+
+  it("library grid pages and filters", async () => {
+    await $("a=All libraries").click();
+    await waitCount(".grid .card", 60);
+    await waitText("h1 .count", "74");
+    await imagesLoaded(".grid .cover img", 40_000);
+    await shot("library-page1");
+    await $("button=Next ›").click();
+    await waitCount(".grid .card", 14);
+    await (await $$(".filters select"))[1].selectByVisibleText("Manga House");
+    await waitCount(".grid .card", 1);
+    await shot("library-publisher-filter");
+  });
+
+  it("series page loads covers through the kimg protocol", async () => {
+    await openSeries("Test LTR Comic");
+    await waitCount(".grid .card", 3);
+    await imagesLoaded(".series-cover, .grid .cover img");
+    await shot("series");
+  });
+
+  it("reader: single pages, spreads, progress, next book", async () => {
+    await $('.card[title="Test LTR Comic #1"]').click();
+    await imagesLoaded(".stage img.page");
+    await waitText(".page-count", "1 / 12");
+    await shot("reader-page1");
+    await key("ArrowRight");
+    await waitText(".page-count", "2 / 12");
+
+    await $('select[title^="Page layout"]').selectByAttribute("value", "double");
+    await blur();
+    // Spreads with cover alone: [1] [2,3] [4,5] [6 wide] [7,8] [9,10] [11,12]
+    await key("Home");
+    await waitText(".page-count", "1 / 12");
+    await key("ArrowRight", 3);
+    await waitText(".page-count", "6 / 12");
+    await waitCount(".stage img.page", 1);
+    await imagesLoaded(".stage img.page");
+    await shot("reader-wide-page6");
+    await key("ArrowRight");
+    await waitText(".page-count", "7–8 / 12");
+    await waitCount(".stage img.page", 2);
+    await imagesLoaded(".stage img.page");
+    await shot("reader-spread-7-8");
+
+    // Progress reaches Komga (debounced ~0.8s).
+    const book1 = (await komga("/api/v1/series?search=Test%20LTR%20Comic")).content[0];
+    const books = (await komga(`/api/v1/series/${book1.id}/books?unpaged=true&sort=metadata.numberSort,asc`)).content;
+    await browser.waitUntil(async () => (await komga(`/api/v1/books/${books[0].id}`)).readProgress?.page === 8, {
+      timeout: 10_000,
+      timeoutMsg: "read progress page 8 not saved to Komga",
+    });
+
+    await key("End");
+    await waitText(".page-count", "11–12 / 12");
+    await key("ArrowRight");
+    await $(".end-panel").waitForDisplayed();
+    await shot("reader-end-panel");
+    await $("button*=Next:").click();
+    await waitText(".page-count", "1 / 12");
+    await browser.waitUntil(async () => (await text(".reader-title"))?.includes("#2"), { timeoutMsg: "did not open book 2" });
+    await browser.waitUntil(async () => (await komga(`/api/v1/books/${books[0].id}`)).readProgress?.completed === true, {
+      timeout: 10_000,
+      timeoutMsg: "book 1 not marked completed",
+    });
+
+    await $('select[title^="Page layout"]').selectByAttribute("value", "single");
+    await blur();
+    await key("Escape");
+    await $(".series-info h1").waitForDisplayed();
+  });
+
+  it("manga opens right-to-left", async () => {
+    await openSeries("Test Manga");
+    await $('.card[title="Test Manga #1"]').click();
+    await imagesLoaded(".stage img.page");
+    expect(await $('select[title="Reading mode"]').getValue()).toBe("rtl");
+    await key("ArrowLeft");
+    await waitText(".page-count", "2 / 16");
+    await key("ArrowRight");
+    await waitText(".page-count", "1 / 16");
+    await shot("manga-rtl");
+    await key("Escape");
+  });
+
+  it("webtoon opens in vertical scroll and tracks the page", async () => {
+    await openSeries("Test Webtoon");
+    await $('.card[title="Test Webtoon #1"]').click();
+    await waitCount(".vstage img", 10);
+    expect(await $('select[title="Reading mode"]').getValue()).toBe("vertical");
+    await browser.execute(() => (document.querySelector(".vstage").scrollTop = 9000));
+    await browser.waitUntil(async () => (await text(".page-count")) !== "1 / 10", { timeoutMsg: "page counter did not follow scrolling" });
+    await imagesLoaded(".vstage img[data-page='3'], .vstage img[data-page='4']");
+    await shot("webtoon-scrolled");
+    await key("Escape");
+  });
+
+  it("downloads a series", async () => {
+    await openSeries("Test LTR Comic");
+    await $("button=Download all").click();
+    await $("a*=Downloads").click();
+    await waitCount(".download-row", 3, 90_000);
+    await imagesLoaded(".download-row img");
+    await shot("downloads");
+  });
+
+  it("no JavaScript errors so far", async () => {
+    const errs = await errors();
+    expect(errs).toEqual([]);
+  });
+
+  it("reads a downloaded book with the server stopped", async () => {
+    execSync(process.platform === "win32" ? "taskkill /F /IM java.exe" : "pkill -f komga-", { stdio: "ignore" });
+    await browser.waitUntil(
+      async () => {
+        try {
+          await fetch(KOMGA + "/api/v1/claim");
+          return false;
+        } catch {
+          return true;
+        }
+      },
+      { timeout: 20_000, timeoutMsg: "Komga still running" },
+    );
+    await go("#/downloads");
+    await $('.download-row a[href*="/read/"]').waitForDisplayed();
+    await (await $$(".download-row a"))[1].click();
+    await imagesLoaded(".stage img.page", 30_000);
+    await $(".reader-title .offline-tag").waitForExist();
+    await key("ArrowRight");
+    await waitText(".page-count", "2 / 12");
+    await imagesLoaded(".stage img.page");
+    await shot("offline-reader");
+  });
+});
