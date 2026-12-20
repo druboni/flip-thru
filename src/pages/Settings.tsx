@@ -20,6 +20,9 @@ export const SHORTCUTS: [string, string][] = [
   ["Home / End", "First / last page"],
   ["T", "Page thumbnails"],
   ["S", "Reader settings"],
+  ["P", "Panel by panel"],
+  ["B", "Bookmark this page"],
+  ["C", "Trim blank margins"],
   ["D", "Single / two-page layout"],
   ["+ / − / 0", "Zoom in / out / reset (also Ctrl or ⌘ + scroll, double-click)"],
   ["F", "Fullscreen"],
@@ -112,6 +115,10 @@ export default function SettingsPage() {
         <label className="setting check-setting">
           <input type="checkbox" checked={settings.smartScroll} onChange={(e) => update({ smartScroll: e.target.checked })} />
           <span>Space scrolls through tall or zoomed pages before turning the page</span>
+        </label>
+        <label className="setting check-setting">
+          <input type="checkbox" checked={settings.crop} onChange={(e) => update({ crop: e.target.checked })} />
+          <span>Trim blank margins around pages</span>
         </label>
         <p className="hint">Reading mode and page layout are set per series from the reader's settings panel (S).</p>
       </section>

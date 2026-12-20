@@ -114,6 +114,35 @@ fn delete_download(state: State<'_, AppState>, server_id: String, book_id: Strin
     downloads::delete(&state.data_dir, &server_id, &book_id)
 }
 
+/// Stops a running download. The pages it has are kept, and the next
+/// `download_book` continues from them unless `discard_download` drops them.
+#[tauri::command]
+fn stop_download(state: State<'_, AppState>, server_id: String, book_id: String) {
+    state.stop_download(&server_id, &book_id);
+}
+
+#[tauri::command]
+fn discard_download(state: State<'_, AppState>, server_id: String, book_id: String) {
+    downloads::discard_partial(&state.data_dir, &server_id, &book_id);
+}
+
+// ---------- saved documents ----------
+
+#[tauri::command]
+fn load_doc(state: State<'_, AppState>, name: String) -> CmdResult<Option<Value>> {
+    state.load_doc(&name)
+}
+
+#[tauri::command]
+fn save_doc(state: State<'_, AppState>, name: String, value: Value) -> CmdResult<()> {
+    state.save_doc(&name, &value)
+}
+
+#[tauri::command]
+async fn main_address_reachable(state: State<'_, AppState>, server_id: String) -> CmdResult<bool> {
+    state.main_address_reachable(&server_id).await
+}
+
 // ---------- read progress (with offline queue) ----------
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -224,6 +253,11 @@ pub fn run() {
             list_downloads,
             get_download,
             delete_download,
+            stop_download,
+            discard_download,
+            load_doc,
+            save_doc,
+            main_address_reachable,
             save_progress,
             flush_progress,
         ])

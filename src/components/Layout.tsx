@@ -1,16 +1,17 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { komga } from "../lib/api";
-import { useAsync, useDownloads, useServer, useServers } from "../lib/store";
+import { useDownloads } from "../lib/downloads";
+import { useAsync, useServer, useServers } from "../lib/store";
 
 export default function Layout() {
   const server = useServer();
   const { servers, setCurrent } = useServers();
-  const { active } = useDownloads();
+  const { queue } = useDownloads();
   const nav = useNavigate();
   const [q, setQ] = useState("");
   const libs = useAsync(() => komga.libraries(server.id), [server.id]);
-  const activeCount = Object.values(active).filter((p) => !p.error).length;
+  const activeCount = queue.filter((i) => !i.error).length;
   const searchRef = useRef<HTMLInputElement>(null);
   const [drawer, setDrawer] = useState(false);
   const loc = useLocation();
@@ -36,11 +37,13 @@ export default function Layout() {
     if (q.trim()) nav(`/search?q=${encodeURIComponent(q.trim())}`);
   };
 
+  // Phones and tablets without a Back button need one on screen.
+  const canGoBack = loc.key !== "default" && loc.pathname !== "/";
+
   return (
     <div className={`app ${drawer ? "drawer-open" : ""}`}>
       <header className="mobile-bar">
-        {/* Phones without a hardware Back button (iPhone) need one on screen. */}
-        {loc.key !== "default" && loc.pathname !== "/" && (
+        {canGoBack && (
           <button className="icon-button mobile-back" onClick={() => nav(-1)} aria-label="Back">
             ‹
           </button>
@@ -54,7 +57,14 @@ export default function Layout() {
       </header>
       <div className="backdrop" onClick={() => setDrawer(false)} />
       <aside className="sidebar">
-        <div className="brand">Flip Thru</div>
+        <div className="brand">
+          Flip Thru
+          {canGoBack && (
+            <button className="icon-button tablet-back" onClick={() => nav(-1)} aria-label="Back">
+              ‹ Back
+            </button>
+          )}
+        </div>
         {servers.length > 1 ? (
           <select
             className="server-select"
@@ -93,10 +103,12 @@ export default function Layout() {
           <div className="nav-heading">Lists</div>
           <NavLink to="/collections">Collections</NavLink>
           <NavLink to="/readlists">Read Lists</NavLink>
+          <NavLink to="/stats">Reading Stats</NavLink>
           <div className="nav-heading">This device</div>
           <NavLink to="/downloads">
             Downloads {activeCount > 0 && <span className="badge">{activeCount}</span>}
           </NavLink>
+          <NavLink to="/bookmarks">Bookmarks</NavLink>
           <NavLink to="/servers">Servers</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </nav>

@@ -85,6 +85,25 @@ export function makeKomga(api: Call) {
   readListNext: (s: string, id: string, bookId: string) =>
     api<Book>(s, `/api/v1/readlists/${id}/books/${bookId}/next`).catch(() => null),
 
+  // Changing lists needs an admin account on the Komga server.
+  createCollection: (s: string, name: string, seriesIds: string[]) =>
+    api<Collection>(s, "/api/v1/collections", "POST", { name, ordered: false, seriesIds }),
+  setCollectionSeries: (s: string, id: string, seriesIds: string[]) =>
+    api<void>(s, `/api/v1/collections/${id}`, "PATCH", { seriesIds }),
+  deleteCollection: (s: string, id: string) => api<void>(s, `/api/v1/collections/${id}`, "DELETE"),
+  createReadList: (s: string, name: string, bookIds: string[]) =>
+    api<ReadList>(s, "/api/v1/readlists", "POST", { name, summary: "", ordered: true, bookIds }),
+  setReadListBooks: (s: string, id: string, bookIds: string[]) =>
+    api<void>(s, `/api/v1/readlists/${id}`, "PATCH", { bookIds }),
+  deleteReadList: (s: string, id: string) => api<void>(s, `/api/v1/readlists/${id}`, "DELETE"),
+
+  /** Books with a read date (finished or in progress), most recent first. */
+  readHistory: (s: string, page: number, size: number) =>
+    api<Paged<Book>>(
+      s,
+      "/api/v1/books" + qs({ read_status: ["READ", "IN_PROGRESS"], sort: "readProgress.readDate,desc", page, size }),
+    ),
+
   genres: (s: string, libraryId?: string) => api<string[]>(s, "/api/v1/genres" + qs({ library_id: libraryId })),
   publishers: (s: string, libraryId?: string) => api<string[]>(s, "/api/v1/publishers" + qs({ library_id: libraryId })),
 };

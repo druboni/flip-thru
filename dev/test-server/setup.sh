@@ -28,10 +28,10 @@ fi
 echo "Waiting for scan…"
 for _ in $(seq 1 90); do
   N=$(curl -sf "${AUTH[@]}" "$URL/api/v1/books?size=1&media_status=READY" | "$PY" -c 'import sys,json;print(json.load(sys.stdin)["totalElements"])')
-  [ "$N" -ge 78 ] && break
+  [ "$N" -ge 79 ] && break
   sleep 2
 done
-echo "Books analyzed: $N/78"
+echo "Books analyzed: $N/79"
 
 series_id() {
   curl -sf "${AUTH[@]}" -G "$URL/api/v1/series" --data-urlencode "search=$1" | "$PY" -c "import sys,json;print([s['id'] for s in json.load(sys.stdin)['content'] if s['name']=='$1'][0])"

@@ -14,9 +14,19 @@ export interface Settings {
   webtoonWidth: number;
   /** Space / Page Down scroll through a tall or zoomed page before turning. */
   smartScroll: boolean;
+  /** Trim blank page margins in the reader. */
+  crop: boolean;
+  /** Reader brightness, percent. */
+  brightness: number;
+  /** Reader warmth (less blue light), percent. */
+  warmth: number;
 }
 
-const DEFAULTS: Settings = { theme: "dark", coverSize: "medium", readerBg: "black", webtoonWidth: 60, smartScroll: true };
+const DEFAULTS: Settings = {
+  theme: "dark",
+  coverSize: "medium",
+  readerBg: "black",
+  webtoonWidth: 60, smartScroll: true, crop: false, brightness: 100, warmth: 0 };
 const KEY = "settings";
 const COVER_PX: Record<CoverSize, number> = { small: 120, medium: 150, large: 190 };
 

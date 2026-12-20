@@ -1,13 +1,19 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { analyzePage, loadPage, usePageInfo } from "../lib/analysis";
+import { bookmarks, toggleBookmark } from "../lib/bookmarks";
+import { BOOK_FINISHED } from "../lib/downloads";
+import { orderPanels, panelAt } from "../lib/panels";
+import { CroppedPage, PanelView, useSize } from "../components/PageViews";
 import { bookLabel, getDownload, komga, pageThumb, pageUrl, saveProgress } from "../lib/api";
 import { type ReaderBg, useSettings } from "../lib/settings";
 import type { Book, BookPage, Series } from "../lib/types";
 import { ShortcutList } from "./Settings";
 
 type Mode = "ltr" | "rtl" | "vertical";
-type Layout = "single" | "double";
+/** "auto": two pages on a tablet held sideways, otherwise one. */
+type Layout = "auto" | "single" | "double";
 type Fit = "screen" | "width" | "height" | "original";
 type Panel = "settings" | "thumbs" | "help" | null;
 
@@ -39,12 +45,29 @@ function defaultMode(series: Series | null): Mode {
   }
 }
 
+const AUTO_DOUBLE = "(pointer: coarse) and (orientation: landscape) and (min-height: 700px)";
+function useMedia(query: string) {
+  const mq = useMemo(() => window.matchMedia(query), [query]);
+  const [on, setOn] = useState(mq.matches);
+  useEffect(() => {
+    const f = () => setOn(mq.matches);
+    f();
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, [mq]);
+  return on;
+}
+/** Kept while moving from book to book, cleared on leaving the reader. */
+const PANELS_KEY = "reader.panels";
+/** As a panel number: the last one on the page, however many it has. */
+const LAST = Number.MAX_SAFE_INTEGER;
+
 // ---------- spreads ----------
 
 const isWide = (p?: BookPage) => !!p?.width && !!p?.height && p.width > p.height;
 
 /** Groups pages into what is shown at once. Wide pages always stand alone. */
-function buildSpreads(pages: BookPage[], layout: Layout, coverAlone: boolean): number[][] {
+function buildSpreads(pages: BookPage[], layout: "single" | "double", coverAlone: boolean): number[][] {
   if (layout === "single") return pages.map((p) => [p.number]);
   const out: number[][] = [];
   let i = 0;
@@ -95,10 +118,15 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const [error, setError] = useState<string>();
 
   const [mode, setModeState] = useState<Mode>("ltr");
-  const [layout, setLayout] = useState<Layout>(() => loadPref("reader.layout", "single"));
+  const [layout, setLayout] = useState<Layout>(() =>
+    // "reader.layout" was written as "single" for everyone before "auto" existed.
+    loadPref("reader.pages", localStorage.getItem("reader.layout") === "double" ? "double" : "auto"),
+  );
   const [fit, setFit] = useState<Fit>(() => loadPref("reader.fit", "screen"));
   const [coverAlone, setCoverAlone] = useState(() => localStorage.getItem("reader.coverAlone") !== "false");
-  const [index, setIndex] = useState(0);
+  const [page, setPage] = useState(1);
+  const [guided, setGuidedState] = useState(() => sessionStorage.getItem(PANELS_KEY) === "on");
+  const [panelIndex, setPanelIndex] = useState(0);
   const [startPage, setStartPage] = useState(1);
   const [ui, setUi] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
@@ -116,7 +144,9 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
         setModeState(seriesMode ?? defaultMode(d.series));
         const fromUrl = Number(params.get("page"));
         const rp = d.book.readProgress;
-        setStartPage(fromUrl || (rp && !rp.completed ? rp.page : 1));
+        const first = fromUrl || (rp && !rp.completed ? rp.page : 1);
+        setStartPage(first);
+        setPage(first);
       },
       (e) => setError(String(e)),
     );
@@ -127,36 +157,32 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     setModeState(m);
     if (data) localStorage.setItem(`reader.mode.${data.book.seriesId}`, m);
   };
-  useEffect(() => localStorage.setItem("reader.layout", layout), [layout]);
+  useEffect(() => localStorage.setItem("reader.pages", layout), [layout]);
   useEffect(() => localStorage.setItem("reader.fit", fit), [fit]);
   useEffect(() => localStorage.setItem("reader.coverAlone", String(coverAlone)), [coverAlone]);
 
   const pages = data?.pages ?? [];
   const vertical = mode === "vertical";
+  const panelMode = guided && !vertical;
+  const autoDouble = useMedia(AUTO_DOUBLE);
+  const shownLayout = vertical || panelMode ? "single" : layout === "auto" ? (autoDouble ? "double" : "single") : layout;
   const spreads = useMemo(
-    () => buildSpreads(pages, vertical ? "single" : layout, coverAlone),
-    [pages, vertical, layout, coverAlone],
+    () => buildSpreads(pages, shownLayout, coverAlone),
+    [pages, shownLayout, coverAlone],
   );
   const total = pages.length;
+  // The page is what's remembered, so changing the layout keeps the reading position.
+  const index = Math.max(0, spreads.findIndex((sp) => sp.includes(page)));
+  const setIndex = useCallback((i: number) => setPage(spreads[i]?.[0] ?? 1), [spreads]);
   const current = spreads[index] ?? [1];
   const currentPage = Math.max(...current);
 
-  // Keep the reading position when the spread layout changes.
-  const pageRef = useRef(startPage);
-  useEffect(() => {
-    const target = pageRef.current;
-    const i = spreads.findIndex((sp) => sp.includes(target));
-    setIndex(i >= 0 ? i : 0);
-  }, [spreads]);
-  useEffect(() => {
-    pageRef.current = startPage;
-    const i = spreads.findIndex((sp) => sp.includes(startPage));
-    setIndex(i >= 0 ? i : 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startPage]);
-  useEffect(() => {
-    if (spreads.length) pageRef.current = current[0];
-  }, [current, spreads.length]);
+  // Opened from a bookmark: looking back at an earlier page doesn't move the saved place.
+  const peek = params.has("bookmark");
+  const keepUpTo = useMemo(() => {
+    const rp = data?.book.readProgress;
+    return peek && rp ? (rp.completed ? Infinity : rp.page) : 0;
+  }, [data, peek]);
 
   // Save progress: debounced while paging, immediately on the last page, and
   // flushed when the reader closes so a quick "Next book" can't drop it.
@@ -166,27 +192,66 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     const p = pendingSave.current;
     if (!p) return;
     pendingSave.current = null;
-    saveProgress(serverId, bookId, p.page, p.completed).catch(() => {});
+    saveProgress(serverId, bookId, p.page, p.completed)
+      .catch(() => {})
+      .finally(() => p.completed && window.dispatchEvent(new Event(BOOK_FINISHED)));
   }, [serverId, bookId]);
   useEffect(() => {
-    if (!data || !total) return;
+    if (!data || !total || currentPage <= keepUpTo) return;
     const completed = currentPage >= total;
     pendingSave.current = { page: currentPage, completed };
     if (completed) return flushSave();
     const t = setTimeout(flushSave, 800);
     return () => clearTimeout(t);
-  }, [data, currentPage, total, flushSave]);
+  }, [data, currentPage, total, keepUpTo, flushSave]);
   useEffect(() => flushSave, [flushSave]);
 
   // Preload the next few spreads; start each page at its top (top-right in manga mode).
   useEffect(() => {
     if (vertical) return;
     for (const sp of spreads.slice(index + 1, index + 4)) {
-      for (const n of sp) new Image().src = pageUrl(serverId, bookId, n);
+      for (const n of sp) loadPage(pageUrl(serverId, bookId, n)).catch(() => {});
     }
     const el = stageRef.current;
     el?.scrollTo({ top: 0, left: mode === "rtl" ? el.scrollWidth : 0 });
   }, [index, spreads, vertical, mode, serverId, bookId]);
+
+  // ---------- margins and panels ----------
+
+  const stage = useSize(stageRef, [data, vertical]);
+  const urlOf = (n: number) => pageUrl(serverId, bookId, n);
+  const infos = usePageInfo(
+    current.map(urlOf),
+    [...(spreads[index + 1] ?? []), ...(spreads[index + 2] ?? [])].map(urlOf),
+    !!data && !vertical && (panelMode || settings.crop),
+  );
+  const info = panelMode ? infos[0] : undefined;
+  const panels = useMemo(() => (info ? orderPanels(info.panels, mode === "rtl") : []), [info, mode]);
+  const panelNo = Math.min(panelIndex, Math.max(0, panels.length - 1));
+
+  const setGuided = useCallback((on: boolean, at = 0) => {
+    if (on) sessionStorage.setItem(PANELS_KEY, "on");
+    else sessionStorage.removeItem(PANELS_KEY);
+    setGuidedState(on);
+    setPanelIndex(at);
+  }, []);
+
+  /** Zooms in on the panel under a point. False if that page has no separate panels. */
+  const enterPanelAt = useCallback(
+    async (target: EventTarget | null, x: number, y: number): Promise<boolean> => {
+      const img = target instanceof HTMLImageElement && target.dataset.page ? target : null;
+      if (!img) return false;
+      const n = Number(img.dataset.page);
+      const r = img.getBoundingClientRect();
+      const found = await analyzePage(pageUrl(serverId, bookId, n)).catch(() => null);
+      if (!found || found.panels.length < 2) return false;
+      const ordered = orderPanels(found.panels, mode === "rtl");
+      setPage(n);
+      setGuided(true, panelAt(ordered, (x - r.left) / r.width, (y - r.top) / r.height));
+      return true;
+    },
+    [serverId, bookId, mode, setGuided],
+  );
 
   // ---------- navigation ----------
 
@@ -198,13 +263,24 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   }, [data, readList, serverId, bookId]);
 
   const next = useCallback(() => {
-    if (index < spreads.length - 1) setIndex(index + 1);
-    else showEnd();
-  }, [index, spreads.length, showEnd]);
+    if (end) return;
+    if (panelMode && panelNo < panels.length - 1) {
+      setPanelIndex(panelNo + 1);
+      return;
+    }
+    if (index < spreads.length - 1) {
+      setPanelIndex(0);
+      setIndex(index + 1);
+    } else showEnd();
+  }, [index, spreads.length, setIndex, showEnd, end, panelMode, panelNo, panels.length]);
   const prev = useCallback(() => {
     if (end) setEnd(null);
-    else if (index > 0) setIndex(index - 1);
-  }, [index, end]);
+    else if (panelMode && panelNo > 0) setPanelIndex(panelNo - 1);
+    else if (index > 0) {
+      setPanelIndex(LAST);
+      setIndex(index - 1);
+    }
+  }, [index, setIndex, end, panelMode, panelNo]);
   const goLeft = mode === "rtl" ? next : prev;
   const goRight = mode === "rtl" ? prev : next;
 
@@ -214,11 +290,11 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
       if (vertical) {
         vstageRef.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: "start" });
       } else {
-        const i = spreads.findIndex((sp) => sp.includes(n));
-        if (i >= 0) setIndex(i);
+        setPanelIndex(0);
+        setPage(n);
       }
     },
-    [vertical, spreads],
+    [vertical],
   );
 
   /** Space / Page Down: scroll a tall or zoomed page first, then turn. */
@@ -245,15 +321,27 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const readHref = (b: Book) => `/read/${serverId}/${b.id}${readList ? `?readlist=${readList}` : ""}`;
 
   const exit = useCallback(() => {
-    if (readList) nav(`/readlists/${readList}`);
+    sessionStorage.removeItem(PANELS_KEY);
+    if (peek) nav("/bookmarks");
+    else if (readList) nav(`/readlists/${readList}`);
     else if (data) nav(`/series/${data.book.seriesId}`);
     else nav(-1);
-  }, [data, readList, nav]);
+  }, [data, readList, peek, nav]);
 
   const toggleFullscreen = useCallback(async () => {
     const w = getCurrentWindow();
     await w.setFullscreen(!(await w.isFullscreen()));
   }, []);
+
+  const marks = bookmarks.use().filter((b) => b.serverId === serverId && b.bookId === bookId);
+  const marked = new Set(marks.map((b) => b.page));
+  const isMarked = current.some((n) => marked.has(n));
+  const toggleMark = useCallback(() => {
+    if (!data) return;
+    const on = bookmarks.get().find((b) => b.serverId === serverId && b.bookId === bookId && current.includes(b.page));
+    toggleBookmark(serverId, data.book, on?.page ?? current[0], total);
+  }, [data, serverId, bookId, current, total]);
+  const [marksOnly, setMarksOnly] = useState(false);
 
   const togglePanel = useCallback((p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p)), []);
 
@@ -315,32 +403,53 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
 
   // ---------- touch: swipe to turn, pinch to zoom ----------
 
-  const turnRef = useRef({ goLeft, goRight });
-  turnRef.current = { goLeft, goRight };
+  const turnRef = useRef({ goLeft, goRight, enterPanelAt, panelMode, setGuided });
+  turnRef.current = { goLeft, goRight, enterPanelAt, panelMode, setGuided };
+  /** A long press already did something; ignore the tap that ends it. */
+  const pressed = useRef(false);
   useEffect(() => {
     const el = stageRef.current;
     if (!el || vertical) return;
     type T = { x: number; y: number; at: number } | { pinch: number; zoom: number; cx: number; cy: number };
     let t: T | null = null;
     const gap = (ts: TouchList) => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+    let press = 0;
     const start = (e: TouchEvent) => {
+      clearTimeout(press);
+      pressed.current = false;
       if (e.touches.length === 2) {
         const [a, b] = [e.touches[0], e.touches[1]];
         t = { pinch: gap(e.touches), zoom: zoomRef.current, cx: (a.clientX + b.clientX) / 2, cy: (a.clientY + b.clientY) / 2 };
       } else if (e.touches.length === 1 && !t) {
-        t = { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() };
+        const { clientX: x, clientY: y, target } = e.touches[0];
+        t = { x, y, at: Date.now() };
+        // Press and hold a panel to zoom in on it.
+        if (!turnRef.current.panelMode && zoomRef.current === 1)
+          press = window.setTimeout(() => {
+            pressed.current = true;
+            turnRef.current.enterPanelAt(target, x, y).then((ok) => {
+              if (!ok) pressed.current = false;
+            });
+          }, 450);
       }
     };
     const move = (e: TouchEvent) => {
+      if (t && "x" in t && Math.hypot(e.touches[0].clientX - t.x, e.touches[0].clientY - t.y) > 10) clearTimeout(press);
       if (t && "pinch" in t && e.touches.length === 2) {
         e.preventDefault();
+        if (turnRef.current.panelMode) {
+          // Pinching in goes back to the whole page.
+          if (gap(e.touches) < t.pinch * 0.75) turnRef.current.setGuided(false);
+          return;
+        }
         setZoom((t.zoom * gap(e.touches)) / t.pinch, t.cx, t.cy);
       }
     };
     const end = (e: TouchEvent) => {
+      clearTimeout(press);
       const s = t;
       if (e.touches.length === 0) t = null;
-      if (!s || "pinch" in s) return;
+      if (!s || "pinch" in s || pressed.current) return;
       const c = e.changedTouches[0];
       const dx = c.clientX - s.x;
       const dy = c.clientY - s.y;
@@ -393,16 +502,25 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
           break;
         case "Home":
           if (vertical) vstageRef.current?.scrollTo({ top: 0 });
-          else setIndex(0);
+          else goToPage(1);
           break;
         case "End":
-          if (!vertical) setIndex(spreads.length - 1);
+          if (!vertical) goToPage(total);
           break;
         case "f":
           toggleFullscreen();
           break;
         case "d":
-          setLayout((l) => (l === "single" ? "double" : "single"));
+          setLayout(shownLayout === "single" ? "double" : "single");
+          break;
+        case "p":
+          if (!vertical) setGuided(!panelMode);
+          break;
+        case "b":
+          toggleMark();
+          break;
+        case "c":
+          update({ crop: !settings.crop });
           break;
         case "t":
           togglePanel("thumbs");
@@ -431,6 +549,10 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
             setPanel(null);
             break;
           }
+          if (panelMode) {
+            setGuided(false);
+            break;
+          }
           const w = getCurrentWindow();
           if (await w.isFullscreen()) await w.setFullscreen(false);
           else exit();
@@ -445,7 +567,13 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     goLeft,
     goRight,
     scrollOrTurn,
-    spreads.length,
+    goToPage,
+    total,
+    shownLayout,
+    panelMode,
+    setGuided,
+    toggleMark,
+    settings.crop,
     toggleFullscreen,
     togglePanel,
     zoomBy,
@@ -461,12 +589,17 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     if (!ui || panel) return;
     const t = setTimeout(() => setUi(false), 3000);
     return () => clearTimeout(t);
-  }, [ui, index, panel]);
+  }, [ui, index, panelIndex, panel]);
   const onMouseMove = (e: React.MouseEvent) => {
     if (e.clientY < 70 || e.clientY > window.innerHeight - 90) setUi(true);
   };
 
+  const lastTap = useRef({ at: 0, x: 0, y: 0 });
   const onStageClick = (e: React.MouseEvent) => {
+    if (pressed.current) {
+      pressed.current = false;
+      return;
+    }
     if (drag.current?.moved) {
       drag.current = null;
       return;
@@ -475,14 +608,22 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
     if (panel) return setPanel(null);
     if (vertical) return setUi((u) => !u);
     const x = e.clientX / window.innerWidth;
+    if (panelMode) {
+      // Anywhere moves on, except the side the story comes from.
+      if (mode === "rtl") return x > 0.7 ? prev() : next();
+      return x < 0.3 ? prev() : next();
+    }
     if (x < 0.3) goLeft();
     else if (x > 0.7) goRight();
-    else setUi((u) => !u);
-  };
-  const onStageDoubleClick = (e: React.MouseEvent) => {
-    const x = e.clientX / window.innerWidth;
-    if (vertical || x < 0.3 || x > 0.7) return;
-    setZoom(zoomRef.current > 1 ? 1 : 2, e.clientX, e.clientY);
+    else {
+      setUi((u) => !u);
+      const tap = { at: Date.now(), x: e.clientX, y: e.clientY };
+      const double = tap.at - lastTap.current.at < 350 && Math.hypot(tap.x - lastTap.current.x, tap.y - lastTap.current.y) < 40;
+      lastTap.current = double ? { at: 0, x: 0, y: 0 } : tap;
+      if (!double) return;
+      if (zoomRef.current !== 1) return setZoom(1);
+      enterPanelAt(e.target, tap.x, tap.y).then((ok) => ok || setZoom(2, tap.x, tap.y));
+    }
   };
 
   // Bring the current page into view when the thumbnail grid opens.
@@ -524,16 +665,24 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
           {title}
           {data.offline && <span className="offline-tag inline">Offline</span>}
         </div>
-        {!vertical && zoom !== 1 && (
+        {!vertical && !panelMode && zoom !== 1 && (
           <button onClick={() => setZoom(1)} title="Reset zoom (0)">
             {Math.round(zoom * 100)}%
           </button>
         )}
         <button className={panel === "thumbs" ? "on" : ""} onClick={() => togglePanel("thumbs")} title="Page thumbnails (T)">
-          ▦ Pages
+          ▦<span className="label"> Pages</span>
+        </button>
+        {!vertical && (
+          <button className={panelMode ? "on" : ""} onClick={() => setGuided(!panelMode)} title="Panel by panel (P)">
+            ⊞<span className="label"> Panels</span>
+          </button>
+        )}
+        <button className={isMarked ? "on" : ""} onClick={toggleMark} title={isMarked ? "Remove bookmark (B)" : "Bookmark this page (B)"}>
+          {isMarked ? "★" : "☆"}
         </button>
         <button className={panel === "settings" ? "on" : ""} onClick={() => togglePanel("settings")} title="Reader settings (S)">
-          ⚙ View
+          ⚙<span className="label"> View</span>
         </button>
         <button className={`desktop-only ${panel === "help" ? "on" : ""}`} onClick={() => togglePanel("help")} title="Keyboard shortcuts (?)">
           ?
@@ -554,20 +703,31 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
           </select>
         </label>
         {!vertical && (
+          <label className="check">
+            <input type="checkbox" checked={panelMode} onChange={(e) => setGuided(e.target.checked)} /> Panel by panel
+          </label>
+        )}
+        {!vertical && !panelMode && (
           <label>
             Pages
             <select value={layout} onChange={(e) => setLayout(e.target.value as Layout)} title="Page layout (D)">
+              <option value="auto">Automatic (now {autoDouble ? "two pages" : "single"})</option>
               <option value="single">Single page</option>
               <option value="double">Two pages</option>
             </select>
           </label>
         )}
-        {!vertical && layout === "double" && (
+        {!vertical && shownLayout === "double" && (
           <label className="check">
             <input type="checkbox" checked={coverAlone} onChange={(e) => setCoverAlone(e.target.checked)} /> Show cover alone
           </label>
         )}
-        {!vertical && (
+        {!vertical && !panelMode && (
+          <label className="check">
+            <input type="checkbox" checked={settings.crop} onChange={(e) => update({ crop: e.target.checked })} /> Trim blank margins
+          </label>
+        )}
+        {!vertical && !panelMode && (
           <label>
             Fit
             <select value={fit} onChange={(e) => setFit(e.target.value as Fit)} title="Fit">
@@ -578,7 +738,7 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
             </select>
           </label>
         )}
-        {!vertical && (
+        {!vertical && !panelMode && (
           <label>
             Zoom
             <span className="zoom-row">
@@ -613,6 +773,36 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
           </label>
         )}
         <label>
+          Brightness
+          <span className="zoom-row">
+            <input
+              type="range"
+              min={20}
+              max={100}
+              step={5}
+              value={settings.brightness}
+              onChange={(e) => update({ brightness: Number(e.target.value) })}
+              title="Brightness"
+            />
+            <span className="zoom-value">{settings.brightness}%</span>
+          </span>
+        </label>
+        <label>
+          Warmth
+          <span className="zoom-row">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={settings.warmth}
+              onChange={(e) => update({ warmth: Number(e.target.value) })}
+              title="Warmth"
+            />
+            <span className="zoom-value">{settings.warmth}%</span>
+          </span>
+        </label>
+        <label>
           Background
           <span className="segmented small">
             {(["black", "gray", "white"] as ReaderBg[]).map((bg) => (
@@ -628,14 +818,24 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
         <div className="reader-panel help-panel" onClick={(e) => e.stopPropagation()}>
           <h2>Keyboard shortcuts</h2>
           <ShortcutList />
-          <p className="hint">Click the left or right third of the page to turn it; click the middle to show the toolbars.</p>
+          <p className="hint">Click the left or right third of the page to turn it; click the middle to show the toolbars. Double-click a panel to zoom in on it, then click to go panel by panel.</p>
         </div>
       )}
 
       {panel === "thumbs" && (
         <div className="thumbs-panel" onClick={() => setPanel(null)}>
+          {marks.length > 0 && (
+            <div className="segmented small thumbs-filter" onClick={(e) => e.stopPropagation()}>
+              <button className={marksOnly ? "" : "on"} onClick={() => setMarksOnly(false)}>
+                All pages
+              </button>
+              <button className={marksOnly ? "on" : ""} onClick={() => setMarksOnly(true)}>
+                ★ Bookmarks ({marks.length})
+              </button>
+            </div>
+          )}
           <div className="thumbs-grid" dir={mode === "rtl" ? "rtl" : "ltr"} onClick={(e) => e.stopPropagation()}>
-            {pages.map((p) => (
+            {pages.filter((p) => !marksOnly || !marks.length || marked.has(p.number)).map((p) => (
               <button
                 key={p.number}
                 className={current.includes(p.number) ? "on" : ""}
@@ -646,7 +846,10 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
                 title={`Page ${p.number}`}
               >
                 <img loading="lazy" src={thumbSrc(p.number)} alt="" draggable={false} />
-                <span>{p.number}</span>
+                <span>
+                  {marked.has(p.number) && "★ "}
+                  {p.number}
+                </span>
               </button>
             ))}
           </div>
@@ -661,30 +864,62 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
           pages={pages}
           width={settings.webtoonWidth}
           startPage={startPage}
-          onPage={(n) => setIndex(n - 1)}
+          onPage={setPage}
           onEnd={showEnd}
           onClick={onStageClick}
         />
       ) : (
         <div
           ref={stageRef}
-          className={`stage fit-${fit} ${mode === "rtl" ? "rtl" : ""} ${zoom > 1 ? "zoomed" : ""}`}
+          className={`stage fit-${fit} ${mode === "rtl" ? "rtl" : ""} ${zoom > 1 && !panelMode ? "zoomed" : ""}`}
           onClick={onStageClick}
-          onDoubleClick={onStageDoubleClick}
           onMouseDown={onMouseDown}
         >
-          {current.map((n) => (
+          {panelMode && info && (
+            <PanelView
+              key={current[0]}
+              src={urlOf(current[0])}
+              page={current[0]}
+              info={info}
+              panel={panels[panelNo] ?? info.crop}
+              stage={stage}
+            />
+          )}
+          {!(panelMode && info) && current.map((n, i) => !panelMode && infos[i] ? (
+            <CroppedPage
+              key={n}
+              src={urlOf(n)}
+              page={n}
+              info={infos[i]}
+              fit={fit}
+              count={current.length}
+              zoom={zoom}
+              stage={stage}
+            />
+          ) : (
             <img
               key={n}
+              data-page={n}
+              crossOrigin="anonymous"
               className={`page n${current.length}`}
-              src={pageUrl(serverId, bookId, n)}
+              src={urlOf(n)}
               alt={`Page ${n}`}
               draggable={false}
-              style={zoom !== 1 ? { zoom } : undefined}
+              style={zoom !== 1 && !panelMode ? { zoom } : undefined}
             />
           ))}
         </div>
       )}
+
+      {panelMode && !end && (
+        <div className={`panel-pill ${barsHidden ? "" : "raised"}`}>
+          <button onClick={() => setGuided(false)}>✕ Full page</button>
+          <button onClick={() => setUi((u) => !u)} title="Show or hide the toolbars">
+            {!info ? "…" : panels.length ? `Panel ${panelNo + 1} / ${panels.length}` : "Whole page"}
+          </button>
+        </div>
+      )}
+      {isMarked && <div className="ribbon" aria-label="Bookmarked" />}
 
       <footer className={`reader-bar bottom ${barsHidden ? "hidden" : ""}`}>
         <span className="page-count">
@@ -696,7 +931,10 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
             min={0}
             max={Math.max(0, spreads.length - 1)}
             value={index}
-            onChange={(e) => setIndex(Number(e.target.value))}
+            onChange={(e) => {
+              setPanelIndex(0);
+              setIndex(Number(e.target.value));
+            }}
             style={{ direction: mode === "rtl" ? "rtl" : "ltr" }}
           />
         )}
@@ -725,8 +963,17 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
           </div>
         </div>
       )}
+      {(settings.brightness < 100 || settings.warmth > 0) && (
+        <div className="night" style={{ background: nightColor(settings.brightness, settings.warmth) }} />
+      )}
     </div>
   );
+}
+
+/** Multiplied over everything in the reader: darker, and with less green and blue as it gets warmer. */
+function nightColor(brightness: number, warmth: number) {
+  const b = (brightness / 100) * 255;
+  return `rgb(${b}, ${b * (1 - 0.0025 * warmth)}, ${b * (1 - 0.006 * warmth)})`;
 }
 
 function VerticalStage(props: {
@@ -770,6 +1017,7 @@ function VerticalStage(props: {
         <img
           key={p.number}
           data-page={p.number}
+          crossOrigin="anonymous"
           loading="lazy"
           src={pageUrl(serverId, bookId, p.number)}
           style={p.width && p.height ? { aspectRatio: `${p.width} / ${p.height}` } : { minHeight: "60vh" }}

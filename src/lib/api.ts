@@ -17,6 +17,14 @@ export const getDownload = (serverId: string, bookId: string) =>
 export const deleteDownload = (serverId: string, bookId: string) =>
   invoke<void>("delete_download", { serverId, bookId });
 
+export const stopDownload = (serverId: string, bookId: string) => invoke<void>("stop_download", { serverId, bookId });
+export const discardDownload = (serverId: string, bookId: string) =>
+  invoke<void>("discard_download", { serverId, bookId });
+
+export const loadDoc = <T>(name: string) => invoke<T | null>("load_doc", { name });
+export const saveDoc = (name: string, value: unknown) => invoke<void>("save_doc", { name, value });
+export const mainAddressReachable = (serverId: string) => invoke<boolean>("main_address_reachable", { serverId });
+
 export const saveProgress = (serverId: string, bookId: string, page: number, completed: boolean) =>
   invoke<boolean>("save_progress", { serverId, bookId, page, completed });
 export const flushProgress = () => invoke<number>("flush_progress");

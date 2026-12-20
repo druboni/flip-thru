@@ -21,13 +21,20 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 - Home shelves: Keep Reading, On Deck, recently added books, recently added/updated series
 - Library browsing with search, read-status/publisher/genre filters and sorting
 - Series pages with credits, tags, release year, clickable genres/publisher, unread-only filter and sort order
-- Collections and read lists; reading from a read list continues to the next book in the list
+- Collections and read lists; reading from a read list continues to the next book in the list. Create, change and
+  delete them from a cover's ⋯ menu (needs a Komga admin account)
+- Reading stats: books and pages per month, streaks, recently finished
 - Right-click (or the ⋯ button) on any book or series: mark read/unread, download or remove, read from the beginning
 - Reader: left-to-right, right-to-left (manga), vertical scroll (webtoon, adjustable width);
   single or two-page spreads (wide pages stand alone, optional cover-alone); fit screen/width/height/original;
   zoom with drag-to-pan; page thumbnail grid; black/gray/white background; page preloading
+- Panel by panel: double-tap (or press and hold) a panel to zoom in on it, then tap to go from panel to panel.
+  Panels are found from the gutters between them; pages that can't be split show whole
+- Trim blank page margins; brightness and warmth for reading at night; bookmarks (kept on each device)
 - Read progress synced to Komga; queued and retried when offline
-- Offline downloads: read downloaded books with no connection; delete finished books in one click
+- Offline downloads: read downloaded books with no connection; delete finished books in one click. The queue can be
+  paused, survives closing the app, and continues half-finished books from the pages it has
+- Auto-download: keep the next few unread books of a series on the device, optionally removing them once read
 - Light, dark or system theme; adjustable cover size; window size and position remembered
 
 ## Keyboard
@@ -39,6 +46,9 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 | Home / End | First / last page |
 | T | Page thumbnails |
 | S | Reader settings (mode, layout, fit, zoom, background) |
+| P | Panel by panel |
+| B | Bookmark this page |
+| C | Trim blank margins |
 | D | Toggle single/two-page |
 | + / − / 0 | Zoom in / out / reset (also Ctrl/⌘ + scroll, pinch, or double-click) |
 | F | Fullscreen |
@@ -57,6 +67,8 @@ Click the left/right third of the page to turn pages; click the middle to show/h
 - `src-tauri/src/downloads.rs`: offline storage at `<app data>/downloads/<server>/<book>/`.
 - `src-tauri/src/lib.rs`: commands, including a generic `api` passthrough plus the read-progress queue
   (`<app data>/pending-progress.json`).
+- `src/lib/docs.ts`: bookmarks, the download queue and auto-download rules, saved as `<app data>/doc-*.json`.
+- `src/lib/panels.ts`: margin and panel detection from a page's pixels.
 - `src/`: React UI (`pages/Reader.tsx` is the reader).
 
 App data: `~/Library/Application Support/com.briansmith.flipthru` on macOS,
@@ -84,6 +96,7 @@ Pages show `<book>-<page>` so ordering is easy to check. Needs Java 17+.
 ```sh
 dev/test-server/start.sh            # first run downloads the Komga jar; Ctrl-C to stop
 dev/test-server/setup.sh            # once: admin account, library, reading directions, API key
+node --test dev/*.test.ts           # panel detection and reading stats (no server needed)
 node dev/smoke.ts                   # every Komga endpoint the UI uses (src/lib/komga.ts)
 cd src-tauri && cargo test          # auth, URL fallback, image protocol, downloads, offline progress
 ```
@@ -137,4 +150,4 @@ in that team's development profile. Extra Info.plist keys live in `src-tauri/Inf
 
 ## Not yet supported
 
-EPUB (text) books, download cancellation, app auto-update, desktop code signing.
+EPUB (text) books, app auto-update, desktop code signing.

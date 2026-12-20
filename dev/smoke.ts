@@ -208,5 +208,31 @@ if (!READONLY) {
   });
 }
 
+if (!READONLY && TEST_SERVER) {
+  await check("create, change and delete a collection and a read list", async () => {
+    const [a, b] = (await k.series(S, { size: 2 })).content.map((x) => x.id);
+    const c = await k.createCollection(S, `Smoke ${Date.now()}`, [a]);
+    await k.setCollectionSeries(S, c.id, [a, b]);
+    assert((await k.collection(S, c.id)).seriesIds.length === 2, "series not added");
+    await k.setCollectionSeries(S, c.id, [b]);
+    assert((await k.collection(S, c.id)).seriesIds.join() === b, "series not removed");
+    await k.deleteCollection(S, c.id);
+    const r = await k.createReadList(S, `Smoke ${Date.now()}`, [books[1].id]);
+    await k.setReadListBooks(S, r.id, [books[1].id, books[0].id]);
+    assert((await k.readList(S, r.id)).bookIds.join() === [books[1].id, books[0].id].join(), "list order not kept");
+    await k.deleteReadList(S, r.id);
+    assert(!(await k.readLists(S)).content.some((x) => x.id === r.id), "read list not deleted");
+  });
+  await check("reading history, newest first", async () => {
+    await k.markBookRead(S, books[0].id);
+    await call(S, `/api/v1/books/${books[1].id}/read-progress`, "PATCH", { page: 2, completed: false });
+    const h = (await k.readHistory(S, 0, 10)).content;
+    assert(h[0].id === books[1].id && h[1].id === books[0].id, "wrong order");
+    assert(!Number.isNaN(Date.parse(h[0].readProgress?.readDate ?? "")), `bad readDate ${h[0].readProgress?.readDate}`);
+    await k.markSeriesUnread(S, target.id);
+    return h[0].readProgress?.readDate;
+  });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

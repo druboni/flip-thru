@@ -6,7 +6,15 @@
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 #[cfg_attr(any(debug_assertions, target_os = "android"), allow(dead_code))]
 const KEYRING_SERVICE: &str = "com.briansmith.flipthru";
@@ -60,6 +68,8 @@ pub struct AppState {
     active_url: Mutex<HashMap<String, String>>,
     /// Serializes access to the pending-progress queue file.
     pub progress_lock: tokio::sync::Mutex<()>,
+    /// Running downloads ("server/book") and the flag that stops each.
+    downloading: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 pub fn normalize_url(raw: &str) -> String {
@@ -84,7 +94,66 @@ impl AppState {
             secrets: Mutex::new(HashMap::new()),
             active_url: Mutex::new(HashMap::new()),
             progress_lock: tokio::sync::Mutex::new(()),
+            downloading: Mutex::new(HashMap::new()),
         }
+    }
+
+    // ---- running downloads ----
+
+    pub fn begin_download(&self, server_id: &str, book_id: &str) -> Arc<AtomicBool> {
+        let flag = Arc::new(AtomicBool::new(false));
+        self.downloading.lock().unwrap().insert(format!("{server_id}/{book_id}"), flag.clone());
+        flag
+    }
+    pub fn end_download(&self, server_id: &str, book_id: &str) {
+        self.downloading.lock().unwrap().remove(&format!("{server_id}/{book_id}"));
+    }
+    /// Asks a running download to stop; it fails with `downloads::STOPPED`.
+    pub fn stop_download(&self, server_id: &str, book_id: &str) {
+        if let Some(f) = self.downloading.lock().unwrap().get(&format!("{server_id}/{book_id}")) {
+            f.store(true, Ordering::SeqCst);
+        }
+    }
+
+    // ---- small saved documents (bookmarks, download queue, ...) ----
+
+    fn doc_path(&self, name: &str) -> Result<PathBuf, String> {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+            return Err("bad document name".into());
+        }
+        Ok(self.data_dir.join(format!("doc-{name}.json")))
+    }
+    /// None when it was never saved. A file that exists but can't be read is
+    /// an error, so the app doesn't replace it with an empty one.
+    pub fn load_doc(&self, name: &str) -> Result<Option<serde_json::Value>, String> {
+        match std::fs::read(self.doc_path(name)?) {
+            Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| format!("{name}: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{name}: {e}")),
+        }
+    }
+    pub fn save_doc(&self, name: &str, value: &serde_json::Value) -> Result<(), String> {
+        let path = self.doc_path(name)?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    }
+
+    /// Whether the server's main (home) address answers right now. If it does,
+    /// it's used first again, e.g. after coming home from the fallback address.
+    pub async fn main_address_reachable(&self, server_id: &str) -> Result<bool, String> {
+        let server = self.server(server_id)?;
+        let ok = self
+            .client(server_id)
+            .get(format!("{}/api/v1/claim", server.url))
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success());
+        if ok {
+            self.active_url.lock().unwrap().insert(server.id, server.url);
+        }
+        Ok(ok)
     }
 
     pub fn servers(&self) -> Vec<Server> {

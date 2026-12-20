@@ -8,7 +8,7 @@ import {
   readListThumb,
   seriesThumb,
 } from "../lib/api";
-import { useDownloads } from "../lib/store";
+import { useDownloads } from "../lib/downloads";
 import type {
   Book,
   Collection,
@@ -16,7 +16,8 @@ import type {
   ReadProgress,
   Series,
 } from "../lib/types";
-import { Menu, useMenu } from "./Menu";
+import { ListPicker } from "./ListPicker";
+import { Menu, type MenuItem, useMenu } from "./Menu";
 
 function MenuButton({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
   return (
@@ -30,13 +31,17 @@ export function SeriesCard({
   serverId,
   s,
   onChange,
+  extra,
 }: {
   serverId: string;
   s: Series;
+  /** One more menu action, e.g. removing it from the collection on screen. */
+  extra?: MenuItem;
   onChange?: () => void;
 }) {
   const { start } = useDownloads();
   const menu = useMenu();
+  const [picking, setPicking] = useState(false);
   const [readOverride, setReadOverride] = useState<boolean | null>(null);
   const unread =
     readOverride === true
@@ -99,7 +104,28 @@ export function SeriesCard({
                   ),
                 ),
             },
+            {
+              label: "Download all books",
+              onSelect: () =>
+                komga
+                  .seriesBooks(serverId, s.id)
+                  .then((r) => start(serverId, r.content)),
+            },
+            {
+              label: "Add to collection…",
+              onSelect: () => setPicking(true),
+            },
+            extra ?? null,
           ]}
+        />
+      )}
+      {picking && (
+        <ListPicker
+          kind="collection"
+          serverId={serverId}
+          itemId={s.id}
+          title={s.metadata.title}
+          onClose={() => setPicking(false)}
         />
       )}
     </>
@@ -112,15 +138,20 @@ export function BookCard({
   showSeries,
   readList,
   onChange,
+  extra,
 }: {
   serverId: string;
   b: Book;
   showSeries?: boolean;
   /** Read in the context of this read list: "next book" follows the list. */
   readList?: string;
+  /** One more menu action, e.g. removing it from the read list on screen. */
+  extra?: MenuItem;
   onChange?: () => void;
 }) {
-  const { isDownloaded, progress, start, remove } = useDownloads();
+  const { isDownloaded, progress, start, remove, queue, cancel } =
+    useDownloads();
+  const [picking, setPicking] = useState(false);
   const nav = useNavigate();
   const menu = useMenu();
   const [rpOverride, setRpOverride] = useState<ReadProgress | null | undefined>(
@@ -200,18 +231,41 @@ export function BookCard({
                   danger: true,
                   onSelect: () => remove(serverId, b.id),
                 }
-              : {
-                  label: dl && !dl.error ? "Downloading…" : "Download",
-                  disabled: !!dl && !dl.error,
-                  onSelect: () => start(serverId, [b]),
-                },
+              : dl && !dl.error
+                ? {
+                    label: "Cancel download",
+                    onSelect: () =>
+                      cancel(
+                        queue.filter(
+                          (i) => i.serverId === serverId && i.bookId === b.id,
+                        ),
+                      ),
+                  }
+                : {
+                    label: dl ? "Retry download" : "Download",
+                    onSelect: () => start(serverId, [b]),
+                  },
+            {
+              label: "Add to read list…",
+              onSelect: () => setPicking(true),
+            },
             showSeries
               ? {
                   label: "Go to series",
                   onSelect: () => nav(`/series/${b.seriesId}`),
                 }
               : null,
+            extra ?? null,
           ]}
+        />
+      )}
+      {picking && (
+        <ListPicker
+          kind="readlist"
+          serverId={serverId}
+          itemId={b.id}
+          title={`${b.seriesTitle} ${bookLabel(b)}`}
+          onClose={() => setPicking(false)}
         />
       )}
     </>

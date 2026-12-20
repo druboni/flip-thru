@@ -127,11 +127,11 @@ describe("Flip Thru (Windows)", () => {
     await home();
     await $("a=All libraries").click();
     await waitCount(".grid .card", 60);
-    await waitText("h1 .count", "74");
+    await waitText("h1 .count", "75");
     await imagesLoaded(".grid .cover img", 40_000);
     await shot("library-page1");
     await $("button=Next ›").click();
-    await waitCount(".grid .card", 14);
+    await waitCount(".grid .card", 15);
     await (await $$(".filters select"))[1].selectByVisibleText("Manga House");
     await waitCount(".grid .card", 1);
     await shot("library-publisher-filter");
@@ -166,6 +166,18 @@ describe("Flip Thru (Windows)", () => {
     await waitCount(".stage img.page", 2);
     await imagesLoaded(".stage img.page");
     await shot("reader-spread-7-8");
+    // The two pages touch and keep their shape (800x1200).
+    const pair = await browser.execute(() =>
+      [...document.querySelectorAll(".stage img.page")].map((i) => {
+        const r = i.getBoundingClientRect();
+        return { left: r.left, right: r.right, ratio: r.width / r.height, padding: getComputedStyle(i).padding };
+      }),
+    );
+    expect(Math.abs(pair[0].right - pair[1].left)).toBeLessThan(1);
+    for (const p of pair) {
+      expect(Math.abs(p.ratio - 2 / 3)).toBeLessThan(0.01);
+      expect(p.padding).toBe("0px");
+    }
 
     // Progress reaches Komga (debounced ~0.8s).
     const book1 = (await komga("/api/v1/series?search=Test%20LTR%20Comic")).content[0];
@@ -246,6 +258,44 @@ describe("Flip Thru (Windows)", () => {
     await $(".help-panel").waitForDisplayed({ reverse: true });
     await key("Escape");
     await $(".series-info h1").waitForDisplayed();
+  });
+
+  it("reader: panel by panel, trimmed margins, bookmarks", async () => {
+    await openSeries("Test Panels");
+    await $('.card[title="Test Panels #1"]').click();
+    await imagesLoaded(".stage img.page");
+    await key("ArrowRight");
+    await waitText(".page-count", "2 / 4");
+    const pill = ".panel-pill button:last-child";
+    await key("p");
+    await waitText(pill, "Panel 1 / 6");
+    await key("ArrowRight", 5);
+    await waitText(pill, "Panel 6 / 6");
+    await shot("reader-panel");
+    await key("ArrowRight");
+    await waitText(".page-count", "3 / 4");
+    await waitText(pill, "Panel 1 / 3");
+    await key("ArrowLeft");
+    await waitText(pill, "Panel 6 / 6");
+    await key("Escape");
+    await waitCount(".panel-view", 0);
+
+    await key("c");
+    await waitCount(".page.cropped", 1);
+    await shot("reader-trimmed");
+    await key("c");
+    await waitCount(".page.cropped", 0);
+
+    await key("b");
+    await waitCount(".ribbon", 1);
+    await key("Escape");
+    await $(".series-info h1").waitForDisplayed();
+    await $("a=Bookmarks").click();
+    await waitCount(".bookmark-book .card", 1);
+    await imagesLoaded(".bookmark-book img");
+    await shot("bookmarks");
+    await $('.bookmark-foot button').click();
+    await waitCount(".bookmark-book", 0);
   });
 
   it("book menu marks a book read and unread", async () => {

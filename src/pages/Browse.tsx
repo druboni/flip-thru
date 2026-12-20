@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BookCard, CollectionCard, ReadListCard, SeriesCard, Shelf, Status } from "../components/Cards";
+import { changeList, DeleteList, listError } from "../components/ListPicker";
 import { bookLabel, bookThumb, formatBytes, komga, readListThumb, seriesThumb } from "../lib/api";
-import { useAsync, useDownloads, useServer } from "../lib/store";
+import { autoDoc, setAutoRule, useDownloads } from "../lib/downloads";
+import { useAsync, useServer, useServers } from "../lib/store";
 import type { Book, ReadStatus, Series } from "../lib/types";
 
 // ---------- Home ----------
@@ -180,6 +182,36 @@ function credits(authors: { name: string; role: string }[]): [string, string][] 
     ]);
 }
 
+/** "Keep the next N unread books on this device" for one series. */
+function AutoDownload({ serverId, seriesId, title }: { serverId: string; seriesId: string; title: string }) {
+  const rule = autoDoc.use().rules.find((r) => r.serverId === serverId && r.seriesId === seriesId);
+  return (
+    <div className="auto-download">
+      <label>
+        Auto-download{" "}
+        <select value={rule?.keep ?? 0} onChange={(e) => setAutoRule(serverId, seriesId, title, { keep: Number(e.target.value) })}>
+          <option value={0}>Off</option>
+          {[1, 2, 3, 5, 10].map((n) => (
+            <option key={n} value={n}>
+              Next {n} unread
+            </option>
+          ))}
+        </select>
+      </label>
+      {rule && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={rule.removeFinished}
+            onChange={(e) => setAutoRule(serverId, seriesId, title, { removeFinished: e.target.checked })}
+          />
+          Remove them once read
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function SeriesPage() {
   const { id: s } = useServer();
   const { seriesId = "" } = useParams();
@@ -259,6 +291,7 @@ export function SeriesPage() {
                 <button onClick={() => komga.markSeriesUnread(s, x.id).then(refresh)}>Mark all unread</button>
               )}
             </div>
+            <AutoDownload serverId={s} seriesId={x.id} title={x.metadata.title} />
           </div>
         </div>
       )}
@@ -299,7 +332,7 @@ export function Collections() {
         Collections {data.data && <span className="count">{data.data.totalElements}</span>}
       </h1>
       <Status loading={data.loading} error={data.error} />
-      {data.data?.empty && <div className="status">No collections yet. Create them in Komga's web interface.</div>}
+      {data.data?.empty && <div className="status">No collections yet. Open a series' ⋯ menu and choose “Add to collection…” to make one.</div>}
       <div className="grid">{data.data?.content.map((c) => <CollectionCard key={c.id} serverId={s} c={c} />)}</div>
     </div>
   );
@@ -310,6 +343,16 @@ export function CollectionPage() {
   const { collectionId = "" } = useParams();
   const c = useAsync(() => komga.collection(s, collectionId), [s, collectionId]);
   const series = useAsync(() => komga.collectionSeries(s, collectionId), [s, collectionId]);
+  const nav = useNavigate();
+  const [error, setError] = useState<string>();
+  const drop = (id: string) =>
+    changeList("collection", s, collectionId, id, false).then(
+      () => {
+        c.reload();
+        series.reload();
+      },
+      (e) => setError(listError(e)),
+    );
   return (
     <div className="page">
       <Status loading={c.loading} error={c.error} />
@@ -318,8 +361,20 @@ export function CollectionPage() {
           {c.data.name} <span className="count">{c.data.seriesIds.length} series</span>
         </h1>
       )}
+      <div className="row-actions list-actions">
+        {c.data && <DeleteList kind="collection" serverId={s} id={collectionId} onDeleted={() => nav("/collections", { replace: true })} />}
+      </div>
+      <Status error={error} />
       <Status loading={series.loading} error={series.error} />
-      <div className="grid">{series.data?.content.map((x) => <SeriesCard key={x.id} serverId={s} s={x} />)}</div>
+      <div className="grid">{series.data?.content.map((x) => (
+          <SeriesCard
+            key={x.id}
+            serverId={s}
+            s={x}
+            extra={{ label: "Remove from this collection", danger: true, onSelect: () => drop(x.id) }}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -335,7 +390,7 @@ export function ReadLists() {
         Read Lists {data.data && <span className="count">{data.data.totalElements}</span>}
       </h1>
       <Status loading={data.loading} error={data.error} />
-      {data.data?.empty && <div className="status">No read lists yet. Create them in Komga's web interface.</div>}
+      {data.data?.empty && <div className="status">No read lists yet. Open a book's ⋯ menu and choose “Add to read list…” to make one.</div>}
       <div className="grid">{data.data?.content.map((r) => <ReadListCard key={r.id} serverId={s} r={r} />)}</div>
     </div>
   );
@@ -346,6 +401,15 @@ export function ReadListPage() {
   const { readListId = "" } = useParams();
   const rl = useAsync(() => komga.readList(s, readListId), [s, readListId]);
   const books = useAsync(() => komga.readListBooks(s, readListId), [s, readListId]);
+  const [error, setError] = useState<string>();
+  const drop = (id: string) =>
+    changeList("readlist", s, readListId, id, false).then(
+      () => {
+        rl.reload();
+        books.reload();
+      },
+      (e) => setError(listError(e)),
+    );
   const { start } = useDownloads();
   const nav = useNavigate();
   const list = books.data?.content ?? [];
@@ -370,14 +434,23 @@ export function ReadListPage() {
                 </button>
               )}
               <button onClick={() => start(s, list.filter((b) => !b.readProgress?.completed))}>Download unread</button>
+              <DeleteList kind="readlist" serverId={s} id={readListId} onDeleted={() => nav("/readlists", { replace: true })} />
             </div>
           </div>
         </div>
       )}
-      <Status loading={books.loading} error={books.error} />
+      <Status loading={books.loading} error={books.error ?? error} />
       <div className="grid">
         {list.map((b) => (
-          <BookCard key={b.id} serverId={s} b={b} showSeries readList={readListId} onChange={books.reload} />
+          <BookCard
+            key={b.id}
+            serverId={s}
+            b={b}
+            showSeries
+            readList={readListId}
+            onChange={books.reload}
+            extra={{ label: "Remove from this read list", danger: true, onSelect: () => drop(b.id) }}
+          />
         ))}
       </div>
     </div>
@@ -412,10 +485,15 @@ export function SearchPage() {
 // ---------- Downloads ----------
 
 export function Downloads() {
-  const { downloads, active, remove } = useDownloads();
+  const { downloads, queue, paused, setPaused, cancel, retryFailed, progress, remove, reload } = useDownloads();
+  const { servers } = useServers();
+  const auto = autoDoc.use();
+  // Pick up pages read since the list was loaded.
+  useEffect(() => {
+    reload();
+  }, [reload]);
   const total = downloads.reduce((n, d) => n + d.sizeBytes, 0);
-  const failed = Object.entries(active).filter(([, p]) => p.error);
-  const running = Object.entries(active).filter(([, p]) => !p.error);
+  const failed = queue.filter((i) => i.error);
   const finished = downloads.filter((d) => d.book.readProgress?.completed);
   const [busy, setBusy] = useState(false);
   const deleteFinished = async () => {
@@ -436,13 +514,75 @@ export function Downloads() {
           </button>
         </div>
       )}
-      {running.length > 0 && <div className="status">Downloading {running.length} book(s)…</div>}
-      {failed.map(([k, p]) => (
-        <div key={k} className="status error">
-          Download failed: {p.error}
-        </div>
-      ))}
-      {downloads.length === 0 && <div className="status">No downloaded books. Use “Download” on a series page.</div>}
+      {queue.length > 0 && (
+        <section className="queue">
+          <h2>
+            {paused ? "Paused" : "Downloading"} <span className="count">{queue.length} left</span>
+          </h2>
+          <div className="row-actions">
+            <button className={paused ? "primary" : ""} onClick={() => setPaused(!paused)}>
+              {paused ? "Resume" : "Pause"}
+            </button>
+            {failed.length > 0 && <button onClick={retryFailed}>Retry failed ({failed.length})</button>}
+            <button className="danger" onClick={() => cancel(queue)}>
+              Cancel all
+            </button>
+          </div>
+          <div className="download-list">
+            {queue.map((i) => {
+              const p = progress(i.serverId, i.bookId);
+              const pct = p?.total ? Math.round((p.done / p.total) * 100) : 0;
+              return (
+                <div key={`${i.serverId}/${i.bookId}`} className="download-row queue-row">
+                  <div className="download-info">
+                    <div className="card-sub">{i.seriesTitle}</div>
+                    <strong>{i.title}</strong>
+                    {i.error ? (
+                      <div className="status error">{i.error}</div>
+                    ) : (
+                      <div className="card-sub">{p?.done ? `${p.done} of ${p.total} pages` : "Waiting"}</div>
+                    )}
+                    {!!p?.done && (
+                      <div className="queue-bar">
+                        <div style={{ width: `${pct}%` }} />
+                      </div>
+                    )}
+                  </div>
+                  <button onClick={() => cancel([i])}>Cancel</button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {auto.rules.length > 0 && (
+        <section className="queue">
+          <h2>Automatic downloads</h2>
+          {auto.rules.map((r) => (
+            <div key={`${r.serverId}/${r.seriesId}`} className="auto-row">
+              <Link to={`/series/${r.seriesId}`}>{r.title}</Link>
+              <span className="card-sub">
+                next {r.keep} unread{r.removeFinished && ", removed once read"}
+              </span>
+              <button onClick={() => setAutoRule(r.serverId, r.seriesId, r.title, { keep: 0 })}>Turn off</button>
+            </div>
+          ))}
+          {servers.some((x) => x.altUrl) && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={auto.homeOnly}
+                onChange={(e) => {
+                  const homeOnly = e.target.checked;
+                  autoDoc.update((d) => ({ ...d, homeOnly }));
+                }}
+              />
+              Only when the server's main address answers (at home)
+            </label>
+          )}
+        </section>
+      )}
+      {downloads.length === 0 && queue.length === 0 && <div className="status">No downloaded books. Use “Download” on a series page.</div>}
       <div className="download-list">
         {downloads.map((d) => {
           const rp = d.book.readProgress;

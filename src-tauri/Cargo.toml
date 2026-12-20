@@ -1,6 +1,6 @@
 [package]
 name = "flip-thru"
-version = "0.2.0"
+version = "0.3.0"
 description = "Flip Thru: a comic reader for Komga"
 authors = ["Brian Smith"]
 edition = "2024"

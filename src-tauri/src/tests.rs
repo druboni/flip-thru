@@ -201,3 +201,61 @@ async fn progress_queues_offline_and_flushes() {
     assert_eq!(get_json(&st, "q", &format!("/api/v1/books/{book}")).await["readProgress"]["completed"], true);
     st.send("q", Method::DELETE, &format!("/api/v1/books/{book}/read-progress"), None, Duration::from_secs(10)).await.unwrap();
 }
+
+#[tokio::test]
+async fn stopped_download_resumes_from_its_pages() {
+    if !up().await { return; }
+    let st = temp_state();
+    st.stage_server(server("r", URL, None, &basic()), basic());
+    let book = ltr_book(&st, "r").await;
+
+    // Stop as soon as the third page is in.
+    let stop_at_3 = |done: u32, _: u32| if done == 3 { st.stop_download("r", &book) };
+    let err = downloads::download_book(&st, "r", &book, &stop_at_3).await.err().unwrap();
+    assert_eq!(err, downloads::STOPPED);
+    assert!(downloads::list(&st.data_dir).is_empty(), "a partial download isn't available");
+    let partial = st.data_dir.join(format!("downloads/r/{book}.partial"));
+    let kept: Vec<_> = partial.read_dir().unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "png")).collect();
+    assert!(kept.len() >= 3 && kept.len() < 12, "kept {}", kept.len());
+    // Mark a kept page, to prove it is reused rather than fetched again.
+    let marked = kept[0].path();
+    std::fs::write(&marked, b"kept").unwrap();
+
+    let m = downloads::download_book(&st, "r", &book, &|_, _| {}).await.unwrap();
+    assert_eq!(m.pages.len(), 12);
+    assert!(m.pages.iter().all(|p| p.media_type == "image/png"));
+    let name = marked.file_name().unwrap();
+    assert_eq!(std::fs::read(st.data_dir.join("downloads/r").join(&book).join(name)).unwrap(), b"kept");
+    assert!(!partial.exists());
+
+    // Pages of an older version of the book are not reused.
+    downloads::delete(&st.data_dir, "r", &book).unwrap();
+    std::fs::create_dir_all(&partial).unwrap();
+    std::fs::write(partial.join("version"), "older").unwrap();
+    std::fs::write(partial.join("0001.png"), b"old").unwrap();
+    downloads::download_book(&st, "r", &book, &|_, _| {}).await.unwrap();
+    assert!(std::fs::read(st.data_dir.join("downloads/r").join(&book).join("0001.png")).unwrap().starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn documents_round_trip_and_guard_names() {
+    let st = temp_state();
+    assert_eq!(st.load_doc("bookmarks").unwrap(), None);
+    let v = serde_json::json!([{ "page": 3 }]);
+    st.save_doc("bookmarks", &v).unwrap();
+    assert_eq!(st.load_doc("bookmarks").unwrap(), Some(v));
+    assert!(st.save_doc("../servers", &Value::Null).is_err());
+    std::fs::write(st.data_dir.join("doc-bookmarks.json"), "{broken").unwrap();
+    assert!(st.load_doc("bookmarks").is_err(), "a damaged file is reported, not treated as empty");
+}
+
+#[tokio::test]
+async fn main_address_check_goes_back_to_the_main_address() {
+    if !up().await { return; }
+    let st = temp_state();
+    st.stage_server(server("m", DEAD, Some(URL), &basic()), basic());
+    get_json(&st, "m", "/api/v1/libraries").await;
+    assert!(!st.main_address_reachable("m").await.unwrap());
+    st.stage_server(server("m", URL, Some(DEAD), &basic()), basic());
+    assert!(st.main_address_reachable("m").await.unwrap());
+}
