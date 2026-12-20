@@ -1,7 +1,8 @@
 # Flip Thru
 
-A comic reader for [Komga](https://komga.org), for macOS, Windows and Linux. Flip Thru is an independent
-client and is not affiliated with the Komga project. Built with Tauri 2 + React/TypeScript.
+A comic reader for [Komga](https://komga.org), for macOS, Windows, Linux and Raspberry Pi. It also runs on iPhone,
+iPad and Android if you build it yourself ([Android](#android), [iOS](#ios)). Flip Thru is an independent client and is
+not affiliated with the Komga project. Built with Tauri 2 + React/TypeScript.
 
 ## Download
 
@@ -34,8 +35,10 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 - Reader: left-to-right, right-to-left (manga), vertical scroll (webtoon, adjustable width);
   single or two-page spreads (wide pages stand alone, optional cover-alone); fit screen/width/height/original;
   zoom with drag-to-pan; page thumbnail grid; black/gray/white background; page preloading
-- Panel by panel: double-tap (or press and hold) a panel to zoom in on it, then tap to go from panel to panel.
+- Panel by panel: double-click or double-tap a panel near the middle of the page (or press and hold any panel on a
+  touchscreen) to zoom in on it, then click or tap to go from panel to panel.
   Panels are found from the gutters between them; pages that can't be split show whole
+- Automatic two-page spreads on a tablet held sideways
 - Trim blank page margins; brightness and warmth for reading at night; bookmarks (kept on each device)
 - Read progress synced to Komga; queued and retried when offline
 - Offline downloads: read downloaded books with no connection; delete finished books in one click. The queue can be
@@ -56,13 +59,14 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 | B | Bookmark this page |
 | C | Trim blank margins |
 | D | Toggle single/two-page |
-| + / − / 0 | Zoom in / out / reset (also Ctrl/⌘ + scroll, pinch, or double-click) |
+| + / − / 0 | Zoom in / out / reset (also Ctrl/⌘ + scroll or pinch; double-click zooms pages without separate panels) |
 | F | Fullscreen |
 | ? | Shortcut list |
-| Esc | Close panel, leave fullscreen, then back to series |
+| Esc | Close the open menu, leave panel view, leave fullscreen, then back to series |
 | Ctrl/⌘+F or / | Search (library view) |
 
 Click the left/right third of the page to turn pages; click the middle to show/hide the toolbars.
+In panel view, click to go to the next panel, or the side the story comes from to go back.
 
 ## How it works
 
@@ -70,7 +74,8 @@ Click the left/right third of the page to turn pages; click the middle to show/h
   HTTP with URL fallback.
 - `src-tauri/src/protocol.rs`: `kimg://` URI scheme. The webview loads images through it so credentials
   never touch the frontend, and downloaded pages/thumbnails are served from disk first.
-- `src-tauri/src/downloads.rs`: offline storage at `<app data>/downloads/<server>/<book>/`.
+- `src-tauri/src/downloads.rs`: offline storage at `<app data>/downloads/<server>/<book>/`; unfinished books wait in
+  `<book>.partial`.
 - `src-tauri/src/lib.rs`: commands, including a generic `api` passthrough plus the read-progress queue
   (`<app data>/pending-progress.json`).
 - `src/lib/docs.ts`: bookmarks, the download queue and auto-download rules, saved as `<app data>/doc-*.json`.
@@ -93,13 +98,13 @@ npm run tauri dev      # run with hot reload
 npm run tauri build    # .app/.dmg on macOS, .msi/.exe on Windows, .deb/.rpm/.AppImage on Linux
 ```
 
-Each platform's packages must be built on that platform; the `build` GitHub Actions workflow builds all
-three (run it manually or push a `v*` tag).
+Each platform's packages must be built on that platform; the `build` GitHub Actions workflow builds
+macOS, Windows and both kinds of Linux (run it manually or push a `v*` tag).
 
 ## Test server and tests
 
 `dev/test-server/` runs a throwaway Komga on `http://localhost:25601` with a generated library
-(LTR comic with a two-page spread, RTL manga, webtoon strips, a 120-page book, 70 filler series).
+(LTR comic with a two-page spread, RTL manga, webtoon strips, pages with panels and margins, a 120-page book, 70 filler series).
 Pages show `<book>-<page>` so ordering is easy to check. Needs Java 17+.
 
 ```sh
@@ -115,6 +120,9 @@ Delete `dev/test-server/data` to reset. Tests skip themselves if the server isn'
 
 `READONLY=1 KOMGA_URL=… KOMGA_USER=… KOMGA_PASS=… node dev/smoke.ts` checks a real server
 without changing read progress.
+
+The UI tests in `e2e/` drive the real app with WebdriverIO. They need `tauri-driver`, which only supports Windows and
+Linux, so the `e2e` GitHub Actions workflow runs them on every push to `main`: on Windows, Linux and 64-bit ARM Linux.
 
 ## Android
 
@@ -140,8 +148,8 @@ For a quick debug build on an emulator or a USB-connected phone: `npm run tauri 
 
 ## iOS
 
-The same app builds for iPhone and iPad (iOS 15+) with the phone layout plus an on-screen ‹ Back button
-and long-press menus. Credentials go in the iOS Keychain. It asks for Local Network access the first time
+The same app builds for iPhone and iPad (iOS 15+) with an on-screen ‹ Back button and long-press
+menus. iPhones get the phone layout; iPads keep the sidebar open and show larger covers. Credentials go in the iOS Keychain. It asks for Local Network access the first time
 it reaches a LAN address; that's needed for a server like `http://192.168.x.x:25600`.
 
 Needs Xcode (with an iOS Simulator runtime matching its SDK), CocoaPods (`brew install cocoapods`)
@@ -149,13 +157,13 @@ and the Rust iOS targets:
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-npm run tauri ios build -- --target aarch64        # signed .ipa for a registered iPhone
+npm run tauri ios build -- --target aarch64        # signed .ipa for a registered iPhone or iPad
 xcrun devicectl device install app --device <UDID> "src-tauri/gen/apple/build/arm64/Flip Thru.ipa"
 npm run tauri ios build -- --debug --target aarch64-sim   # simulator build
 ```
 
-Signing uses the Apple team in `bundle.iOS.developmentTeam` (tauri.conf.json); the phone must be registered
-in that team's development profile. Extra Info.plist keys live in `src-tauri/Info.ios.plist`.
+Signing uses the Apple team in `bundle.iOS.developmentTeam` (tauri.conf.json); the device must be
+registered in that team's development profile, with Developer Mode on. Extra Info.plist keys live in `src-tauri/Info.ios.plist`.
 
 ## Not yet supported
 
