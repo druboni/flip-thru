@@ -23,7 +23,12 @@ futures = "0.3"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+
+# The desktop's keyring (GNOME Keyring, KWallet, KeePassXC). keyring's other
+# Linux store, the kernel's, forgets everything on reboot.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-window-state = "2"

@@ -259,3 +259,31 @@ async fn main_address_check_goes_back_to_the_main_address() {
     st.stage_server(server("m", URL, Some(DEAD), &basic()), basic());
     assert!(st.main_address_reachable("m").await.unwrap());
 }
+
+/// Saved logins on Linux, in builds without debug assertions (as released).
+/// CI runs it once with a keyring running and once without one:
+/// FLIPTHRU_KEYRING_TEST=keyring|file.
+#[cfg(all(target_os = "linux", not(debug_assertions)))]
+#[test]
+fn linux_logins_survive_a_restart() {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(expect) = std::env::var("FLIPTHRU_KEYRING_TEST") else {
+        eprintln!("SKIP: FLIPTHRU_KEYRING_TEST not set");
+        return;
+    };
+    let st = temp_state();
+    let id = uuid::Uuid::new_v4().to_string();
+    st.stage_server(server(&id, URL, None, &basic()), basic());
+    st.commit_server(&id).unwrap();
+    let file = st.data_dir.join("secrets.json");
+    if expect == "keyring" {
+        assert!(!file.exists(), "with a keyring running, nothing goes in a file");
+    } else {
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    // A fresh start reads it back from storage.
+    let again = AppState::new(st.data_dir.clone());
+    assert!(matches!(again.auth(&id).unwrap(), Auth::Basic { password, .. } if password == "testpass123"));
+    again.remove_server(&id).unwrap();
+    assert!(AppState::new(st.data_dir.clone()).auth(&id).is_err());
+}

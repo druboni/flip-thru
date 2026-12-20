@@ -30,7 +30,10 @@
       "app",
       "dmg",
       "msi",
-      "nsis"
+      "nsis",
+      "deb",
+      "rpm",
+      "appimage"
     ],
     "icon": [
       "icons/32x32.png",

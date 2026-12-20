@@ -89,7 +89,7 @@ async function errors() {
   return browser.execute(() => window.__errs ?? []);
 }
 
-describe("Flip Thru (Windows)", () => {
+describe("Flip Thru", () => {
   before(async () => {
     await browser.execute(() => {
       window.__errs = [];

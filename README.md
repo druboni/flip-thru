@@ -1,6 +1,6 @@
 # Flip Thru
 
-A comic reader for [Komga](https://komga.org), for macOS and Windows. Flip Thru is an independent
+A comic reader for [Komga](https://komga.org), for macOS, Windows and Linux. Flip Thru is an independent
 client and is not affiliated with the Komga project. Built with Tauri 2 + React/TypeScript.
 
 ## Download
@@ -9,6 +9,8 @@ client and is not affiliated with the Komga project. Built with Tauri 2 + React/
 
 - **Windows:** `…_x64-setup.exe` (per-user install, no admin needed) or `…_x64_en-US.msi` (system-wide)
 - **macOS:** `…_universal.dmg` (Apple Silicon and Intel)
+- **Linux (x86-64):** `…_amd64.AppImage` (any distribution: make it executable and run it), `…_amd64.deb`
+  (Debian, Ubuntu, Mint) or `….x86_64.rpm` (Fedora, openSUSE). Needs WebKitGTK 4.1, i.e. Ubuntu 22.04 / Debian 12 or newer
 
 The builds aren't code-signed yet. On Windows, click **More info → Run anyway** at the SmartScreen warning.
 On macOS, right-click the app in Applications and choose **Open**, or use
@@ -17,7 +19,8 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 ## Features
 
 - Multiple servers, each with an optional fallback URL (e.g. LAN first, public address second)
-- Credentials stored in the OS keychain (macOS Keychain / Windows Credential Manager)
+- Credentials stored in the OS keychain (macOS Keychain / Windows Credential Manager /
+  GNOME Keyring, KWallet or KeePassXC on Linux; without one, a file only your user can read)
 - Home shelves: Keep Reading, On Deck, recently added books, recently added/updated series
 - Library browsing with search, read-status/publisher/genre filters and sorting
 - Series pages with credits, tags, release year, clickable genres/publisher, unread-only filter and sort order
@@ -72,20 +75,23 @@ Click the left/right third of the page to turn pages; click the middle to show/h
 - `src/`: React UI (`pages/Reader.tsx` is the reader).
 
 App data: `~/Library/Application Support/com.briansmith.flipthru` on macOS,
-`%APPDATA%\com.briansmith.flipthru` on Windows.
+`%APPDATA%\com.briansmith.flipthru` on Windows, `~/.local/share/com.briansmith.flipthru` on Linux.
+
+If the window stays blank on Linux (seen with some NVIDIA drivers), start it with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 ## Develop
 
-Prerequisites: Node 20+, Rust (rustup), Xcode command-line tools on macOS / WebView2 + MSVC build tools on Windows.
+Prerequisites: Node 20+, Rust (rustup), Xcode command-line tools on macOS / WebView2 + MSVC build tools on Windows /
+`libwebkit2gtk-4.1-dev librsvg2-dev patchelf` on Linux.
 
 ```sh
 npm install
 npm run tauri dev      # run with hot reload
-npm run tauri build    # .app/.dmg on macOS, .msi/.exe on Windows
+npm run tauri build    # .app/.dmg on macOS, .msi/.exe on Windows, .deb/.rpm/.AppImage on Linux
 ```
 
-Windows installers must be built on Windows; the `build` GitHub Actions workflow builds both
-platforms (run it manually or push a `v*` tag).
+Each platform's packages must be built on that platform; the `build` GitHub Actions workflow builds all
+three (run it manually or push a `v*` tag).
 
 ## Test server and tests
 

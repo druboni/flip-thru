@@ -88,3 +88,70 @@ jobs:
             e2e/screenshots/
             dev/test-server/server.log
           if-no-files-found: ignore
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Linux libraries and drivers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils webkit2gtk-driver xvfb gnome-keyring dbus-x11
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - uses: actions/cache@v4
+        with:
+          path: dev/test-server/komga-*.jar
+          key: komga-jar-1.30.3
+      - name: Start test Komga
+        run: nohup dev/test-server/start.sh > dev/test-server/server.log 2>&1 &
+      - name: Build app (debug, no installer)
+        run: |
+          command -v tauri-driver || cargo install tauri-driver --locked
+          npm ci
+          npm run tauri build -- --debug --no-bundle
+      - name: Set up the test library
+        run: timeout 600 dev/test-server/setup.sh
+      - name: Rust integration tests
+        working-directory: src-tauri
+        run: cargo test
+      - name: UI tests
+        working-directory: e2e
+        run: |
+          npm ci
+          xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- npm test
+      - name: Saved logins, with and without a keyring
+        working-directory: src-tauri
+        env:
+          CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "false"
+        run: |
+          cargo test --no-run
+          FLIPTHRU_KEYRING_TEST=keyring dbus-run-session -- bash -c \
+            'echo -n test | gnome-keyring-daemon --unlock --components=secrets >/dev/null; cargo test linux_logins -- --nocapture' | tee keyring.txt
+          env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=/nonexistent FLIPTHRU_KEYRING_TEST=file \
+            cargo test linux_logins -- --nocapture | tee file.txt
+          grep -q "linux_logins_survive_a_restart ... ok" keyring.txt
+          grep -q "linux_logins_survive_a_restart ... ok" file.txt
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-linux
+          path: |
+            e2e/screenshots/
+            dev/test-server/server.log
+          if-no-files-found: ignore

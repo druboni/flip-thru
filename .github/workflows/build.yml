@@ -4,7 +4,7 @@ on:
   push:
     tags: ["v*"]
 
-# Pushing a v* tag builds both platforms and publishes a GitHub Release with
+# Pushing a v* tag builds every platform and publishes a GitHub Release with
 # the installers attached. A manual run only uploads them as run artifacts.
 permissions:
   contents: write
@@ -19,9 +19,17 @@ jobs:
             args: --target universal-apple-darwin
           - platform: windows-latest
             args: ""
+          # The oldest supported Ubuntu, so the result also runs on older distributions.
+          - platform: ubuntu-22.04
+            args: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils xvfb
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
@@ -43,6 +51,20 @@ jobs:
           releaseBody: Release notes are being written.
           releaseDraft: false
           prerelease: false
+      # A missing library only shows up when the packaged app starts.
+      - name: Check that the Linux packages start
+        if: runner.os == 'Linux'
+        working-directory: src-tauri/target/release/bundle
+        run: |
+          sudo apt-get install -yq ./deb/*.deb
+          chmod +x appimage/*.AppImage
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          for app in flip-thru "$(ls "$PWD"/appimage/*.AppImage)"; do
+            code=0
+            timeout 20 xvfb-run -a "$app" || code=$?
+            echo "$app: exit $code"
+            [ "$code" = 124 ] # still running when the time was up
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: flip-thru-${{ matrix.platform }}
@@ -50,3 +72,6 @@ jobs:
             src-tauri/target/**/release/bundle/dmg/*.dmg
             src-tauri/target/**/release/bundle/msi/*.msi
             src-tauri/target/**/release/bundle/nsis/*.exe
+            src-tauri/target/**/release/bundle/deb/*.deb
+            src-tauri/target/**/release/bundle/rpm/*.rpm
+            src-tauri/target/**/release/bundle/appimage/*.AppImage

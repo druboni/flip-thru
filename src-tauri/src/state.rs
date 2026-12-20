@@ -16,8 +16,33 @@ use std::{
     time::Duration,
 };
 
-#[cfg_attr(any(debug_assertions, target_os = "android"), allow(dead_code))]
-const KEYRING_SERVICE: &str = "com.briansmith.flipthru";
+/// The operating system's credential store.
+#[cfg(not(target_os = "android"))]
+mod keychain {
+    const SERVICE: &str = "com.briansmith.flipthru";
+
+    pub fn set(id: &str, raw: &str) -> Result<(), String> {
+        keyring::Entry::new(SERVICE, id).and_then(|e| e.set_password(raw)).map_err(|e| e.to_string())
+    }
+    pub fn get(id: &str) -> Result<String, String> {
+        keyring::Entry::new(SERVICE, id).and_then(|e| e.get_password()).map_err(|e| e.to_string())
+    }
+    pub fn delete(id: &str) {
+        if let Ok(e) = keyring::Entry::new(SERVICE, id) {
+            let _ = e.delete_credential();
+        }
+    }
+}
+#[cfg(target_os = "android")]
+mod keychain {
+    pub fn set(_: &str, _: &str) -> Result<(), String> {
+        Err("no keychain".into())
+    }
+    pub fn get(_: &str) -> Result<String, String> {
+        Err("no keychain".into())
+    }
+    pub fn delete(_: &str) {}
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -231,7 +256,7 @@ impl AppState {
             .clone()
     }
 
-    fn auth(&self, id: &str) -> Result<Auth, String> {
+    pub(crate) fn auth(&self, id: &str) -> Result<Auth, String> {
         if let Some(a) = self.secrets.lock().unwrap().get(id) {
             return Ok(a.clone());
         }
@@ -248,56 +273,72 @@ impl AppState {
     // data dir instead: unsigned dev binaries change identity on every
     // rebuild, so macOS would ask for the keychain password each time.
     // Android has no keyring backend, so it always uses the file, which sits
-    // in the app's private storage (readable only by this app).
+    // in the app's private storage (readable only by this app). Linux uses the
+    // desktop's keyring, and the file only where there is none.
 
-    #[cfg(not(any(debug_assertions, target_os = "android")))]
+    const KEYCHAIN: bool = cfg!(not(any(debug_assertions, target_os = "android")));
+    const FILE_FALLBACK: bool = cfg!(target_os = "linux");
+
     fn secret_set(&self, id: &str, raw: &str) -> Result<(), String> {
-        keyring::Entry::new(KEYRING_SERVICE, id)
-            .and_then(|e| e.set_password(raw))
-            .map_err(|e| format!("Could not save credentials to the system keychain: {e}"))
+        if !Self::KEYCHAIN {
+            return self.file_set(id, raw);
+        }
+        match keychain::set(id, raw) {
+            Ok(()) => {
+                if Self::FILE_FALLBACK {
+                    self.file_delete(id);
+                }
+                Ok(())
+            }
+            Err(_) if Self::FILE_FALLBACK => self.file_set(id, raw),
+            Err(e) => Err(format!("Could not save credentials to the system keychain: {e}")),
+        }
     }
-    #[cfg(not(any(debug_assertions, target_os = "android")))]
     fn secret_get(&self, id: &str) -> Result<String, String> {
-        keyring::Entry::new(KEYRING_SERVICE, id).and_then(|e| e.get_password()).map_err(|e| e.to_string())
+        if !Self::KEYCHAIN {
+            return self.file_get(id);
+        }
+        match keychain::get(id) {
+            Err(e) if Self::FILE_FALLBACK => self.file_get(id).map_err(|_| e),
+            r => r,
+        }
     }
-    #[cfg(not(any(debug_assertions, target_os = "android")))]
     fn secret_delete(&self, id: &str) {
-        if let Ok(e) = keyring::Entry::new(KEYRING_SERVICE, id) {
-            let _ = e.delete_credential();
+        if Self::KEYCHAIN {
+            keychain::delete(id);
+        }
+        if !Self::KEYCHAIN || Self::FILE_FALLBACK {
+            self.file_delete(id);
         }
     }
 
-    #[cfg(any(debug_assertions, target_os = "android"))]
-    fn dev_secrets(&self) -> (PathBuf, HashMap<String, String>) {
+    fn secrets_file(&self) -> (PathBuf, HashMap<String, String>) {
         let path = self.data_dir.join(if cfg!(debug_assertions) { "dev-secrets.json" } else { "secrets.json" });
         let map = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         (path, map)
     }
-    #[cfg(any(debug_assertions, target_os = "android"))]
-    fn write_dev_secrets(path: &std::path::Path, map: &HashMap<String, String>) -> Result<(), String> {
-        std::fs::write(path, serde_json::to_vec_pretty(map).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fn write_secrets(path: &std::path::Path, map: &HashMap<String, String>) -> Result<(), String> {
+        use std::io::Write;
+        let json = serde_json::to_vec_pretty(map).map_err(|e| e.to_string())?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        // Private from the moment it exists, not only after it's written.
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-        }
-        Ok(())
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        opts.open(path).and_then(|mut f| f.write_all(&json)).map_err(|e| e.to_string())
     }
-    #[cfg(any(debug_assertions, target_os = "android"))]
-    fn secret_set(&self, id: &str, raw: &str) -> Result<(), String> {
-        let (path, mut map) = self.dev_secrets();
+    fn file_set(&self, id: &str, raw: &str) -> Result<(), String> {
+        let (path, mut map) = self.secrets_file();
         map.insert(id.to_string(), raw.to_string());
-        Self::write_dev_secrets(&path, &map)
+        Self::write_secrets(&path, &map)
     }
-    #[cfg(any(debug_assertions, target_os = "android"))]
-    fn secret_get(&self, id: &str) -> Result<String, String> {
-        self.dev_secrets().1.remove(id).ok_or_else(|| "credentials not found".to_string())
+    fn file_get(&self, id: &str) -> Result<String, String> {
+        self.secrets_file().1.remove(id).ok_or_else(|| "credentials not found".to_string())
     }
-    #[cfg(any(debug_assertions, target_os = "android"))]
-    fn secret_delete(&self, id: &str) {
-        let (path, mut map) = self.dev_secrets();
+    fn file_delete(&self, id: &str) {
+        let (path, mut map) = self.secrets_file();
         if map.remove(id).is_some() {
-            let _ = Self::write_dev_secrets(&path, &map);
+            let _ = Self::write_secrets(&path, &map);
         }
     }
 
