@@ -76,6 +76,22 @@ async function openSeries(title) {
   await card.click();
   await browser.waitUntil(async () => (await text(".series-info h1")) === title, { timeoutMsg: `series page for ${title}` });
 }
+/** WebKitWebDriver's right click arrives as a left click, so Linux uses the real mouse (xdotool). */
+async function rightClick(sel) {
+  if (process.platform !== "linux") return $(sel).click({ button: "right" });
+  await $(sel).waitForDisplayed();
+  const [x, y] = await browser.execute((s) => {
+    window.__mouse = [];
+    for (const t of ["mousedown", "mouseup", "click", "auxclick", "contextmenu"])
+      addEventListener(t, (e) => window.__mouse.push(`${t}:${e.button}`), { capture: true, once: true });
+    const r = document.querySelector(s).getBoundingClientRect();
+    return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+  }, sel);
+  const win = execSync("xdotool search --onlyvisible --name '^Flip Thru$'").toString().trim().split("\n").pop();
+  execSync(`xdotool mousemove --window ${win} ${x} ${y} click 3`);
+  await browser.pause(300);
+  console.log(`right click at ${x},${y} in window ${win}: ${await browser.execute(() => window.__mouse.join(" "))}`);
+}
 /** Page layout lives in the reader's settings panel (S). */
 async function setLayout(value) {
   await key("s");
@@ -302,7 +318,7 @@ describe("Flip Thru", () => {
     await openSeries("Test Manga");
     const series = (await komga("/api/v1/series?search=Test%20Manga")).content.find((x) => x.name === "Test Manga");
     const book2 = (await komga(`/api/v1/series/${series.id}/books?unpaged=true&sort=metadata.numberSort,asc`)).content[1];
-    await $('.card[title="Test Manga #2"]').click({ button: "right" });
+    await rightClick('.card[title="Test Manga #2"]');
     await $(".menu").waitForDisplayed();
     await shot("book-menu");
     await $(".menu").$("button=Mark as read").click();
@@ -311,7 +327,7 @@ describe("Flip Thru", () => {
       timeoutMsg: "book not marked read",
     });
     await $('.card[title="Test Manga #2"] .cover.read').waitForExist();
-    await $('.card[title="Test Manga #2"]').click({ button: "right" });
+    await rightClick('.card[title="Test Manga #2"]');
     await $(".menu").$("button=Mark as unread").click();
     await browser.waitUntil(async () => (await komga(`/api/v1/books/${book2.id}`)).readProgress === null, {
       timeout: 10_000,
@@ -383,7 +399,7 @@ describe("Flip Thru", () => {
   });
 
   it("reads a downloaded book with the server stopped", async () => {
-    execSync(process.platform === "win32" ? "taskkill /F /IM java.exe" : "pkill -f komga-", { stdio: "ignore" });
+    execSync(process.platform === "win32" ? "taskkill /F /IM java.exe" : "pkill -f 'komga-[0-9]'", { stdio: "ignore" });
     await browser.waitUntil(
       async () => {
         try {

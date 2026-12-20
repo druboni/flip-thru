@@ -108,7 +108,7 @@ jobs:
       - name: Install Linux libraries and drivers
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils webkit2gtk-driver xvfb gnome-keyring dbus-x11
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev patchelf xdg-utils webkit2gtk-driver xvfb xdotool gnome-keyring dbus-x11
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
@@ -135,6 +135,7 @@ jobs:
           npm ci
           xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- npm test
       - name: Saved logins, with and without a keyring
+        if: ${{ !cancelled() }}
         working-directory: src-tauri
         env:
           CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "false"
