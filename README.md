@@ -11,6 +11,8 @@ client and is not affiliated with the Komga project. Built with Tauri 2 + React/
 - **macOS:** `…_universal.dmg` (Apple Silicon and Intel)
 - **Linux (x86-64):** `…_amd64.AppImage` (any distribution: make it executable and run it), `…_amd64.deb`
   (Debian, Ubuntu, Mint) or `….x86_64.rpm` (Fedora, openSUSE). Needs WebKitGTK 4.1, i.e. Ubuntu 22.04 / Debian 12 or newer
+- **Raspberry Pi and other 64-bit ARM Linux:** `…_arm64.deb` (Raspberry Pi OS) or `…_aarch64.AppImage`. Needs the
+  64-bit Raspberry Pi OS, Bookworm or newer. A Pi 4 or 5 with 4 GB of memory is recommended
 
 The builds aren't code-signed yet. On Windows, click **More info → Run anyway** at the SmartScreen warning.
 On macOS, right-click the app in Applications and choose **Open**, or use

@@ -22,6 +22,9 @@ jobs:
           # The oldest supported Ubuntu, so the result also runs on older distributions.
           - platform: ubuntu-22.04
             args: ""
+          # 64-bit ARM: Raspberry Pi and other ARM computers.
+          - platform: ubuntu-22.04-arm
+            args: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +67,22 @@ jobs:
             timeout 20 xvfb-run -a "$app" || code=$?
             echo "$app: exit $code"
             [ "$code" = 124 ] # still running when the time was up
+          done
+      # Raspberry Pi OS is Debian: 12 (bookworm) and 13 (trixie).
+      - name: Check that the .deb installs and starts on Debian
+        if: matrix.platform == 'ubuntu-22.04-arm'
+        working-directory: src-tauri/target/release/bundle/deb
+        run: |
+          for release in bookworm trixie; do
+            docker run --rm -v "$PWD:/deb:ro" "debian:$release" bash -ec '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -q >/dev/null
+              apt-get install -yq /deb/*.deb xvfb xauth >/dev/null
+              code=0
+              WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 timeout 25 xvfb-run -a flip-thru || code=$?
+              echo "Debian $(cat /etc/debian_version) $(uname -m): exit $code"
+              [ "$code" = 124 ] # still running when the time was up
+            '
           done
       - uses: actions/upload-artifact@v4
         with:

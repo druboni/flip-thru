@@ -90,7 +90,12 @@ jobs:
           if-no-files-found: ignore
 
   linux:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The ARM one stands in for a Raspberry Pi.
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -151,7 +156,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-linux
+          name: e2e-${{ matrix.os }}
           path: |
             e2e/screenshots/
             dev/test-server/server.log
