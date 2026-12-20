@@ -286,6 +286,8 @@ kbd { font: inherit; font-size: 12px; background: var(--panel-2); border: 1px so
 /* Paged stage. Images sit side by side; RTL reverses the pair. */
 .stage { position: absolute; inset: 0; display: flex; overflow: auto; cursor: pointer; }
 .stage.rtl { flex-direction: row-reverse; }
+/* The next or previous spread sliding in during a swipe. Same background so it covers the page as it hands over. */
+.stage.peek { pointer-events: none; overflow: hidden; background: inherit; }
 /* padding: 0 because .page is also the app's screen container. */
 .stage .page { display: block; flex-shrink: 0; margin: auto 0; padding: 0; }
 .stage .page:first-child { margin-left: auto; }

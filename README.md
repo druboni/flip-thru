@@ -38,6 +38,8 @@ On macOS, right-click the app in Applications and choose **Open**, or use
 - Panel by panel: double-click or double-tap a panel near the middle of the page (or press and hold any panel on a
   touchscreen) to zoom in on it, then click or tap to go from panel to panel.
   Panels are found from the gutters between them; pages that can't be split show whole
+- On a touchscreen, drag a page sideways and it follows your finger while the next one slides in beside it;
+  let go past a quarter of the screen (or flick) to turn, or short of that to stay
 - Automatic two-page spreads on a tablet held sideways
 - Trim blank page margins; brightness and warmth for reading at night; bookmarks (kept on each device)
 - Read progress synced to Komga; queued and retried when offline

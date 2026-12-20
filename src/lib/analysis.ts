@@ -22,6 +22,9 @@ export function loadPage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+/** A page's analysis if it is already done, without starting it. */
+export const pageInfoNow = (url: string): PageInfo | undefined => finished.get(url);
+
 export function analyzePage(url: string): Promise<PageInfo> {
   let p = started.get(url);
   if (!p) {

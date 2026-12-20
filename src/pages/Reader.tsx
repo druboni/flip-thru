@@ -1,7 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { analyzePage, loadPage, usePageInfo } from "../lib/analysis";
+import { analyzePage, loadPage, pageInfoNow, type PageInfo, usePageInfo } from "../lib/analysis";
 import { bookmarks, toggleBookmark } from "../lib/bookmarks";
 import { BOOK_FINISHED } from "../lib/downloads";
 import { orderPanels, panelAt } from "../lib/panels";
@@ -135,6 +135,9 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const vstageRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(1);
+  /** The spread sliding in beside the page while it is dragged sideways. */
+  const [slide, setSlide] = useState<{ pages: number[]; side: "left" | "right" } | null>(null);
+  const peekRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadBook(serverId, bookId).then(
@@ -403,21 +406,116 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
 
   // ---------- touch: swipe to turn, pinch to zoom ----------
 
-  const turnRef = useRef({ goLeft, goRight, enterPanelAt, panelMode, setGuided });
-  turnRef.current = { goLeft, goRight, enterPanelAt, panelMode, setGuided };
+  /** The spread a swipe towards that side would show, or null at the start or end of the book. */
+  const neighbor = useCallback(
+    (side: "left" | "right") => {
+      const forward = (side === "right") !== (mode === "rtl");
+      return spreads[index + (forward ? 1 : -1)] ?? null;
+    },
+    [spreads, index, mode],
+  );
+  const turnRef = useRef({ goLeft, goRight, enterPanelAt, panelMode, setGuided, neighbor, end: !!end });
+  turnRef.current = { goLeft, goRight, enterPanelAt, panelMode, setGuided, neighbor, end: !!end };
   /** A long press already did something; ignore the tap that ends it. */
   const pressed = useRef(false);
   useEffect(() => {
     const el = stageRef.current;
     if (!el || vertical) return;
-    type T = { x: number; y: number; at: number } | { pinch: number; zoom: number; cx: number; cy: number };
+    type T =
+      | { x: number; y: number; at: number; drag?: { side: "left" | "right" | null; has: boolean } }
+      | { pinch: number; zoom: number; cx: number; cy: number };
     let t: T | null = null;
+    /** Finishes the slide under way at once, so a quick next swipe isn't lost. */
+    let pending: (() => void) | null = null;
+    const finishNow = () => {
+      for (let i = 0; pending && i < 3; i++) pending();
+    };
     const gap = (ts: TouchList) => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
     let press = 0;
+    const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    /** Puts the page dx from its place, and the spread beside it next to it. */
+    const place = (dx: number, side: "left" | "right" | null, ms = 0) => {
+      const peek = peekRef.current;
+      const ease = ms ? `transform ${ms}ms cubic-bezier(0.2, 0.7, 0.3, 1)` : "none";
+      el.style.transition = ease;
+      el.style.transform = dx ? `translateX(${dx}px)` : "";
+      if (peek && side) {
+        peek.style.transition = ease;
+        peek.style.transform = `translateX(${dx + (side === "right" ? el.clientWidth : -el.clientWidth)}px)`;
+      }
+    };
+    const after = (ms: number, f: () => void) => {
+      if (!ms) return f();
+      let done = false;
+      const once = () => {
+        if (done) return;
+        done = true;
+        pending = null;
+        el.removeEventListener("transitionend", once);
+        f();
+      };
+      pending = once;
+      el.addEventListener("transitionend", once);
+      window.setTimeout(once, ms + 80);
+    };
+    /** Lets the slid-in copy go once the real page underneath has drawn the new pages. */
+    const handOver = (pages: number[]) => {
+      const t0 = Date.now();
+      let frame = 0;
+      const finish = () => {
+        cancelAnimationFrame(frame);
+        pending = null;
+        el.style.opacity = "";
+        setSlide(null);
+      };
+      const check = () => {
+        const imgs = pages.map((n) => el.querySelector<HTMLImageElement>(`img[data-page="${n}"]`));
+        if ((imgs.every((i) => i?.complete) && Date.now() - t0 > 30) || Date.now() - t0 > 600) finish();
+        else frame = requestAnimationFrame(check);
+      };
+      pending = finish;
+      frame = requestAnimationFrame(check);
+    };
+    const release = (dx: number, s: { at: number; drag: { side: "left" | "right" | null; has: boolean } }) => {
+      const { side, has } = s.drag;
+      const w = el.clientWidth;
+      const quick = Date.now() - s.at < 300 && Math.abs(dx) > 40;
+      const go = side && (Math.abs(dx) > w * 0.25 || quick);
+      const turn = side === "right" ? turnRef.current.goRight : turnRef.current.goLeft;
+      if (go && has) {
+        // Finish the slide, then turn the page underneath while the copy covers it.
+        const target = side === "right" ? -w : w;
+        const ms = still() ? 0 : Math.max(120, Math.min(320, (Math.abs(target - dx) / w) * 380));
+        place(target, side, ms);
+        after(ms, () => {
+          const pages = turnRef.current.neighbor(side!) ?? [];
+          el.style.opacity = "0";
+          place(0, null);
+          turn();
+          handOver(pages);
+        });
+        return;
+      }
+      // Back into place. Past the last page, that leads on to the end screen.
+      const ms = still() ? 0 : 220;
+      place(0, side, ms);
+      after(ms, () => {
+        setSlide(null);
+        if (go && side) turn();
+      });
+    };
+
     const start = (e: TouchEvent) => {
       clearTimeout(press);
       pressed.current = false;
+      // React redraws before the first move arrives, so a drag from here starts on the new page.
+      if (pending) finishNow();
       if (e.touches.length === 2) {
+        if (t && "drag" in t && t.drag) {
+          place(0, t.drag.side);
+          setSlide(null);
+        }
         const [a, b] = [e.touches[0], e.touches[1]];
         t = { pinch: gap(e.touches), zoom: zoomRef.current, cx: (a.clientX + b.clientX) / 2, cy: (a.clientY + b.clientY) / 2 };
       } else if (e.touches.length === 1 && !t) {
@@ -434,8 +532,30 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
       }
     };
     const move = (e: TouchEvent) => {
-      if (t && "x" in t && Math.hypot(e.touches[0].clientX - t.x, e.touches[0].clientY - t.y) > 10) clearTimeout(press);
-      if (t && "pinch" in t && e.touches.length === 2) {
+      if (!t) return;
+      if ("x" in t) {
+        const dx = e.touches[0].clientX - t.x;
+        const dy = e.touches[0].clientY - t.y;
+        if (Math.hypot(dx, dy) > 10) clearTimeout(press);
+        // Drag the page sideways when it can't scroll that way itself (zoomed in) and isn't in panel view.
+        const pans = el.scrollWidth > el.clientWidth + 2;
+        if (!t.drag && !pans && !turnRef.current.panelMode && !turnRef.current.end && !pressed.current
+            && Math.abs(dx) > 10 && Math.abs(dx) > 1.2 * Math.abs(dy))
+          t.drag = { side: null, has: false };
+        if (t.drag) {
+          e.preventDefault();
+          const side = dx < 0 ? "right" : dx > 0 ? "left" : t.drag.side;
+          if (side && side !== t.drag.side) {
+            const pages = turnRef.current.neighbor(side);
+            t.drag = { side, has: !!pages };
+            setSlide(pages ? { pages, side } : null);
+          }
+          // Nothing that way: the page gives a little, then resists.
+          place(t.drag.has ? dx : dx * 0.3, t.drag.side);
+        }
+        return;
+      }
+      if (e.touches.length === 2) {
         e.preventDefault();
         if (turnRef.current.panelMode) {
           // Pinching in goes back to the whole page.
@@ -449,11 +569,17 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
       clearTimeout(press);
       const s = t;
       if (e.touches.length === 0) t = null;
-      if (!s || "pinch" in s || pressed.current) return;
+      if (!s || "pinch" in s) return;
       const c = e.changedTouches[0];
       const dx = c.clientX - s.x;
       const dy = c.clientY - s.y;
-      // A quick horizontal swipe turns the page, unless the page itself scrolls sideways (zoomed in).
+      if (s.drag) {
+        if (e.type === "touchcancel") release(0, { at: 0, drag: s.drag });
+        else release(dx, { at: s.at, drag: s.drag });
+        return;
+      }
+      if (pressed.current) return;
+      // In panel view (or zoomed in) a quick horizontal swipe still turns.
       const pans = el.scrollWidth > el.clientWidth + 2;
       if (!pans && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - s.at < 700) {
         if (dx < 0) turnRef.current.goRight();
@@ -469,6 +595,9 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
       el.removeEventListener("touchmove", move);
       el.removeEventListener("touchend", end);
       el.removeEventListener("touchcancel", end);
+      el.style.transform = "";
+      el.style.transition = "";
+      el.style.opacity = "";
     };
   }, [vertical, setZoom, data]);
 
@@ -656,6 +785,32 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
   const pageLabel = current.length > 1 ? `${current[0]}–${current[1]}` : `${current[0]}`;
   const barsHidden = !ui && !panel;
   const thumbSrc = (n: number) => (data.offline ? pageUrl(serverId, bookId, n) : pageThumb(serverId, bookId, n));
+
+  /** The pages of one spread, as the stage shows them. */
+  const spreadView = (nums: number[], infoOf: (PageInfo | undefined)[]) =>
+    nums.map((n, i) => !panelMode && infoOf[i] ? (
+            <CroppedPage
+              key={n}
+              src={urlOf(n)}
+              page={n}
+              info={infoOf[i]}
+              fit={fit}
+              count={nums.length}
+              zoom={zoom}
+              stage={stage}
+            />
+          ) : (
+            <img
+              key={n}
+              data-page={n}
+              crossOrigin="anonymous"
+              className={`page n${nums.length}`}
+              src={urlOf(n)}
+              alt={`Page ${n}`}
+              draggable={false}
+              style={zoom !== 1 && !panelMode ? { zoom } : undefined}
+            />
+          ));
 
   return (
     <div className={`reader bg-${settings.readerBg}`} onMouseMove={onMouseMove}>
@@ -885,29 +1040,17 @@ function Reader({ serverId, bookId }: { serverId: string; bookId: string }) {
               stage={stage}
             />
           )}
-          {!(panelMode && info) && current.map((n, i) => !panelMode && infos[i] ? (
-            <CroppedPage
-              key={n}
-              src={urlOf(n)}
-              page={n}
-              info={infos[i]}
-              fit={fit}
-              count={current.length}
-              zoom={zoom}
-              stage={stage}
-            />
-          ) : (
-            <img
-              key={n}
-              data-page={n}
-              crossOrigin="anonymous"
-              className={`page n${current.length}`}
-              src={urlOf(n)}
-              alt={`Page ${n}`}
-              draggable={false}
-              style={zoom !== 1 && !panelMode ? { zoom } : undefined}
-            />
-          ))}
+          {!(panelMode && info) && spreadView(current, infos)}
+        </div>
+      )}
+      {!vertical && slide && (
+        <div
+          ref={peekRef}
+          aria-hidden
+          className={`stage peek fit-${fit} ${mode === "rtl" ? "rtl" : ""}`}
+          style={{ transform: `translateX(${slide.side === "right" ? "100%" : "-100%"})` }}
+        >
+          {spreadView(slide.pages, slide.pages.map((n) => (settings.crop ? pageInfoNow(urlOf(n)) : undefined)))}
         </div>
       )}
 
