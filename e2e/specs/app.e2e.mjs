@@ -124,13 +124,12 @@ describe("Flip Thru", () => {
   });
 
   it("connects to the test server from the welcome screen", async () => {
-    await $("h1=Flip Thru").waitForDisplayed({ timeout: 60_000 });
+    await $("h1.logo").waitForDisplayed({ timeout: 60_000 });
     await shot("welcome");
-    const inputs = await $$(".server-form input");
-    await inputs[0].setValue("Test Komga");
-    await inputs[1].setValue(KOMGA);
-    await inputs[3].setValue("admin@test.local");
-    await inputs[4].setValue("testpass123");
+    await $(".server-form input[name=name]").setValue("Test Komga");
+    await $(".server-form input[name=url]").setValue(KOMGA);
+    await $(".server-form input[name=username]").setValue("admin@test.local");
+    await $(".server-form input[name=password]").setValue("testpass123");
     await $("button=Connect").click();
     await $(".brand").waitForDisplayed({ timeout: 30_000 });
     await $("a=Test Comics").waitForDisplayed();

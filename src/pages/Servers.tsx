@@ -12,6 +12,8 @@ function ServerForm({ existing, onDone }: { existing?: Server; onDone: (s: Serve
   const [username, setUsername] = useState(existing?.username ?? "");
   const [password, setPassword] = useState("");
   const [key, setKey] = useState("");
+  const [showAlt, setShowAlt] = useState(!!existing?.altUrl);
+  const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -39,19 +41,44 @@ function ServerForm({ existing, onDone }: { existing?: Server; onDone: (s: Serve
     <form className="server-form" onSubmit={submit}>
       <label>
         Name
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <input name="name" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <label>
         Server URL
-        <input required placeholder="http://192.168.1.10:25600" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <input
+          name="url"
+          required
+          inputMode="url"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="http://192.168.1.10:25600"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
       </label>
-      <label>
-        Fallback URL <span className="hint">optional, used when the first one can't be reached (e.g. your public address)</span>
-        <input placeholder="https://komga.example.com" value={altUrl} onChange={(e) => setAltUrl(e.target.value)} />
-      </label>
+      {showAlt ? (
+        <label>
+          Fallback URL <span className="hint">optional, used when the first one can't be reached (e.g. your public address)</span>
+          <input
+            name="altUrl"
+            inputMode="url"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="https://komga.example.com"
+            value={altUrl}
+            onChange={(e) => setAltUrl(e.target.value)}
+          />
+        </label>
+      ) : (
+        <button type="button" className="link-button" onClick={() => setShowAlt(true)}>
+          + Add an address for when you're away from home
+        </button>
+      )}
       <div className="segmented">
         <button type="button" className={kind === "basic" ? "on" : ""} onClick={() => setKind("basic")}>
-          Username & password
+          Password
         </button>
         <button type="button" className={kind === "apikey" ? "on" : ""} onClick={() => setKind("apikey")}>
           API key
@@ -61,17 +88,38 @@ function ServerForm({ existing, onDone }: { existing?: Server; onDone: (s: Serve
         <>
           <label>
             Email / username
-            <input required value={username} onChange={(e) => setUsername(e.target.value)} />
+            <input
+              name="username"
+              required
+              autoComplete="username"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
           </label>
           <label>
             Password
-            <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <span className="reveal-field">
+              <input
+                name="password"
+                required
+                autoComplete="current-password"
+                type={reveal ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button type="button" onClick={() => setReveal((r) => !r)} aria-label={reveal ? "Hide password" : "Show password"}>
+                {reveal ? "Hide" : "Show"}
+              </button>
+            </span>
           </label>
         </>
       ) : (
         <label>
           API key <span className="hint">Komga → Account settings → API Keys</span>
-          <input required type="password" value={key} onChange={(e) => setKey(e.target.value)} />
+          <input name="apikey" required type="password" value={key} onChange={(e) => setKey(e.target.value)} />
         </label>
       )}
       {error && <div className="status error">{error}</div>}
@@ -83,19 +131,54 @@ function ServerForm({ existing, onDone }: { existing?: Server; onDone: (s: Serve
   );
 }
 
+/** Points of a comic-style starburst, centred in a 200 × 200 box. */
+const burst = Array.from({ length: 28 }, (_, i) => {
+  const a = (i / 28) * Math.PI * 2;
+  const r = i % 2 ? 72 : 98;
+  return `${(100 + r * Math.cos(a)).toFixed(1)},${(100 + r * Math.sin(a) * 0.62).toFixed(1)}`;
+}).join(" ");
+
+/** Comic covers drawn in CSS, fanned out behind the sign-in card. */
+const COVERS = [
+  { hue: "#e63946", title: "POW!", n: 1 },
+  { hue: "#2a9df4", title: "ZAP!", n: 27 },
+  { hue: "#f4b400", title: "BAM!", n: 100 },
+  { hue: "#7b2ff7", title: "WHAM!", n: 52 },
+  { hue: "#12b886", title: "KRAK!", n: 8 },
+];
+
 /** First-run screen shown when no servers exist. */
 export function Welcome() {
   const { refresh, setCurrent } = useServers();
   return (
-    <div className="welcome">
-      <h1>Flip Thru</h1>
-      <p>A comic reader for Komga. Connect to your Komga server to get started.</p>
-      <ServerForm
-        onDone={async (s) => {
-          setCurrent(s.id);
-          await refresh();
-        }}
-      />
+    <div className="welcome-screen">
+      <div className="welcome-art" aria-hidden>
+        {COVERS.map((c, i) => (
+          <div key={c.title} className={`deco-cover c${i}`} style={{ "--hue": c.hue } as React.CSSProperties}>
+            <span className="deco-issue">#{c.n}</span>
+            <span className="deco-title">{c.title}</span>
+            <span className="deco-panels" />
+          </div>
+        ))}
+      </div>
+      <div className="welcome">
+        <div className="logo-wrap">
+          <svg className="logo-burst" viewBox="0 0 200 124" aria-hidden>
+            <polygon points={burst} transform="translate(0 -38)" />
+          </svg>
+          <h1 className="logo">Flip Thru</h1>
+        </div>
+        <p className="tagline">Your Komga comics, one flip away.</p>
+        <div className="welcome-card">
+          <h2>Connect your Komga server</h2>
+          <ServerForm
+            onDone={async (s) => {
+              setCurrent(s.id);
+              await refresh();
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 }
